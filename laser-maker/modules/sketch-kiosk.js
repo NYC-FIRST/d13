@@ -209,14 +209,16 @@ function enterEdit(c, init = {}) {
 // Photo Booth behavior: the built-in FaceTime camera, full native frame.
 // - Prefer the built-in camera: Chrome on macOS often defaults to an iPhone
 //   (Continuity Camera), which streams VERTICAL when the phone is upright.
-// - resizeMode 'none' + the camera's max native size: without it Chrome
-//   crops/scales the sensor frame to whatever shape was asked for.
+// - resizeMode 'none': a real sensor mode, never cropped/scaled by Chrome.
+// - Widest mode, 16:9 like Photo Booth. MacBook FaceTime cameras also offer
+//   1760×1328 and a 1552×1552 square (Center Stage) mode — asking for max
+//   width AND max height separately landed on the square one.
 // A picked camera (footer select) is remembered in localStorage.
 const CAM_KEY = 'lm-kiosk-camera';
 const BUILT_IN = /facetime|built-?in|integrated/i;
 const camConstraints = id => ({
   audio: false,
-  video: { ...(id && { deviceId: { exact: id } }), resizeMode: { ideal: 'none' }, width: { ideal: 4096 }, height: { ideal: 2160 } },
+  video: { ...(id && { deviceId: { exact: id } }), resizeMode: { ideal: 'none' }, width: { ideal: 4096 }, aspectRatio: { ideal: 16 / 9 } },
 });
 
 async function openStream() {
@@ -236,11 +238,7 @@ async function openStream() {
       s = await md.getUserMedia(camConstraints(builtIn.deviceId));
     }
   }
-  // Largest native (uncropped) mode the camera has.
-  const track = s.getVideoTracks()[0], cap = track.getCapabilities?.();
-  if (cap?.width?.max && cap?.height?.max) {
-    await track.applyConstraints({ width: cap.width.max, height: cap.height.max, resizeMode: 'none' }).catch(() => {});
-  }
+  const track = s.getVideoTracks()[0];
   // Camera picker (only worth showing with 2+ cameras).
   const id = track.getSettings().deviceId;
   K.cam.replaceChildren(...cams.map(d => Object.assign(document.createElement('option'), {
