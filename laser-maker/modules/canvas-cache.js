@@ -3,6 +3,7 @@
 // =============================================================================
 import { store } from './state.js';
 import { deepClone } from './utils.js';
+import { showToast } from './toast.js';
 
 const KEY = 'laser-maker-canvas';
 
@@ -28,7 +29,7 @@ const KEY = 'laser-maker-canvas';
 })();
 
 // ---- Auto-save on state change (debounced) ----
-let _timer;
+let _timer, _warned = false;
 store.subscribe((s) => {
   clearTimeout(_timer);
   _timer = setTimeout(() => {
@@ -40,7 +41,11 @@ store.subscribe((s) => {
         project:  document.getElementById('header-project').value,
       };
       localStorage.setItem(KEY, JSON.stringify(data));
-    } catch (_) { /* quota exceeded (large base64 images) — silent */ }
+    } catch (_) {
+      // Quota exceeded (large base64 images, e.g. scans). Warn once — silent
+      // failure meant work quietly stopped being saved.
+      if (!_warned) { _warned = true; showToast('Too big to auto-save — export your SVG to keep your work'); }
+    }
   }, 800);
 });
 
