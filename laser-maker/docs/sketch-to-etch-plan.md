@@ -28,6 +28,8 @@ student can reopen the scan to re-crop or re-erase it.
 | D12 | Straighten | **None.** No rotate slider; a tilted shot gets retaken. Keystone covers this later. |
 | D13 | Multiple drawings | Auto-crop wraps **all ink on the page** (everything not touching the border). |
 | D14 | Despeckle | It is an etch param, so it shows in the **inspector's Raster Etch panel too**, for any etch image. |
+| D15 | Capture mode | A dev toggle switches between **Hold still** (auto-capture once the paper is steady) and **Shoot** (click or Space only). It is visible in the kiosk and defaults to **Hold still**. Click or Space works in both modes as a manual override. ⚠️ The user will decide the final UX later, together with D6. |
+| D16 | Inspector Auto | An **Auto** button in the canvas inspector's Raster Etch panel tunes the etch params for any etch image, using the same `autoParams()` as the kiosk's Auto-tune. It is one shared control, so both UIs get it from P0's schema. |
 
 ## Architecture
 
@@ -93,6 +95,21 @@ uneven lamp light, which global contrast and gamma cannot fix.
 
 **Despeckle.** After binarizing, run a connected-components pass and flip dark islands smaller than N px² to white.
 
+**`autoParams(gray)`** (shared by the kiosk's Auto-tune and the inspector's Auto, D16). It returns
+`{ ...DEFAULT_ETCH, threshold: true, level: otsu%, despeckle: f(median stroke) }`; detection
+step 5 is this function. In the inspector it reads `attrs.href` and commits the params as one
+undo step labelled `'etch-auto'`. It only sets params. It never applies flattening, because
+flattening rewrites the source pixels, which only the kiosk does. Scans already have flattening
+baked into `href`; plain imports get params only.
+- `ponytail:` ceiling. Otsu assumes ink on paper (two tones). On a photo it gives a hard 1-bit cut. That is acceptable for an etch Auto, and the student can switch Threshold off afterwards.
+
+**Steadiness (`isSteady`, Hold still mode, D15).** This runs inside the same ~320 px live loop as
+the viewfinder, so it runs even when Live B&W is off.
+- **Still:** the mean absolute difference between consecutive gray frames is under ~2% **and** the detect box is present with IoU > 0.9 against the previous one.
+- **Trigger:** about 1 s of continuous stillness starts the 3-2-1 countdown. Motion during the countdown aborts it and returns to waiting. The UI shows a "Hold still…" ring that fills as stillness builds.
+- **Re-arm:** after Retake, wait until there is motion or the detect box disappears before arming again. Otherwise a paper that is still being held still re-shoots instantly.
+- Thresholds are named constants at the top of the module, as a calibration knob: webcam noise and auto-exposure drift vary by laptop.
+
 ## Kiosk UX
 
 ```
@@ -101,11 +118,12 @@ uneven lamp light, which global contrast and gamma cannot fix.
 │ │⬚ │ │                                           │ │ Auto-tune  ↻     │ │
 │ │✎ │ │   camera: live view (B&W if on)           │ │ Despeckle  ──●── │ │
 │ │◌ │ │   + dashed detect box                     │ │ Brightness ──●── │ │
-│ │  │ │   edit:   photo + crop box, dimmed outside│ │ Contrast   ──●── │ │
-│ │↶ │ │                                           │ │ … (shared etch   │ │
+│ │  │ │   + "Hold still…" ring (Hold still mode)  │ │ Contrast   ──●── │ │
+│ │↶ │ │   edit:   photo + crop box, dimmed outside│ │ … (shared etch   │ │
 │ │↷ │ │                                           │ │    controls)     │ │
 │ └──┘ └───────────────────────────────────────────┘ │ ☑ Live B&W view  │ │
 │        [Upload photo]   ( ◉ Snap / Space )         │ ☑ Shadow flatten │ │
+│                                                    │ [Hold still|Shoot]│ │
 │        [Retake]                       [Cancel] [Done] └──────────────────┘ │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
@@ -123,8 +141,9 @@ uneven lamp light, which global contrast and gamma cannot fix.
 Each phase is shippable on its own and gets one commit.
 
 - **P0 — Shared etch controls.** Add `etch-controls.js` and move the inspector onto it (no visual change). Add the `despeckle` param and slider. Verify that inspector behavior is unchanged.
-- **P1 — `scan-process.js`** plus a runnable self-check (`node laser-maker/tools/scan-check.mjs`). The check uses a synthetic image (an ink square on a gradient with a dark border band) and asserts the bbox, that flatten evens out the gradient, and that despeckle removes a 2 px dot.
-- **P2 — Kiosk shell.** Topbar button, modal, camera, mirrored preview, countdown with sound and flash, capture, Upload photo, error states, the Live B&W toggle.
+- **P1 — `scan-process.js`** plus a runnable self-check (`node laser-maker/tools/scan-check.mjs`). The check uses a synthetic image (an ink square on a gradient with a dark border band) and asserts the bbox, that flatten evens out the gradient, that despeckle removes a 2 px dot, that `autoParams` lands its level between the ink and paper tones, and that `isSteady` returns false on a shifted frame.
+- **P1b — Inspector Auto button (D16).** Wire `autoParams` into the Raster Etch panel. It is shippable before the kiosk exists and gives early value to every etch image.
+- **P2 — Kiosk shell.** Topbar button, modal, camera, un-mirrored preview, countdown with sound and flash, capture, Upload photo, error states, the Live B&W toggle, and the Hold still / Shoot toggle with steadiness auto-capture.
 - **P3 — Edit stage.** Crop box and pan/zoom, eraser, lasso, kiosk undo/redo, shared etch controls, Auto-tune, the flatten toggle.
 - **P4 — Done and reopen.** Place or replace the shape, **Edit scan** button, double-click on an image, the autosave-quota toast.
 - **P5 — Docs and test.** Update `CLAUDE.md` and `docs/raster-image.md`. Run an end-to-end Playwright pass with Chromium `--use-fake-device-for-media-stream --use-file-for-fake-video-capture=<sketch>.y4m` to drive a real capture.
@@ -135,12 +154,12 @@ Each phase is shippable on its own and gets one commit.
 - **Auto cut outline.** On Done, optionally add a blue Main Cut outline offset around the logo (trace, then the existing Offset Path) to get an instant keychain, sticker or coaster. Not chosen for v1.
 - **Etch controls cut** to a basic set plus an Advanced caret (D10). The P0 schema makes this a one-flag change.
 - **Paper-region detection** to replace the "drop border-touching components" heuristic.
-- **Auto-capture when steady:** start the countdown once the detect box holds still for about 1 s.
 
 ## Open questions (next interview round)
 
 Round 3 answered: D1 (no mirror), D12 (no straighten), D13 (all ink), D14 (despeckle in inspector).
 
 1. **Countdown.** Defaulting to 3 s, WebAudio beeps on 3-2-1, a noise-burst shutter and a white flash. Change only if the user wants something more playful.
-2. ⚠️ **Dev toggles (D6).** Pending the user's decision on the final UX.
+2. ⚠️ **Dev toggles (D6, D15).** Live B&W, Shadow flattening, and Hold still vs. Shoot are all pending the user's decision on the final UX.
+4. **Hold still + countdown.** Is a 3-2-1 countdown still wanted after the stillness trigger (about 4 s total)? Or should the filling ring be the countdown and snap when full? Default: keep the countdown. Revisit after testing.
 3. ⚠️ **Etch controls cut (D10).** Pending the user's decision on the basic set vs. the Advanced caret.
