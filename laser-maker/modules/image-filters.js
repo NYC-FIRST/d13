@@ -53,11 +53,15 @@ const BAYER4 = [
   [0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5],
 ].map(row => row.map(v => (v + 0.5) / 16));
 
-// ---- Core: process a loaded <img> → data URL ----
+// ---- Core: process a loaded <img> or <canvas> → data URL / canvas ----
 // maxDim: if set, downscale longest side to this many px (fast live preview).
 export function processToDataURL(img, params, maxDim = 0) {
+  return processToCanvas(img, params, maxDim).toDataURL('image/png');
+}
+
+export function processToCanvas(img, params, maxDim = 0) {
   const p = { ...DEFAULT_ETCH, ...params };
-  let w = img.naturalWidth || 1, h = img.naturalHeight || 1;
+  let w = img.naturalWidth || img.width || 1, h = img.naturalHeight || img.height || 1;
   const natW = w;
   if (maxDim && Math.max(w, h) > maxDim) {
     const k = maxDim / Math.max(w, h);
@@ -124,7 +128,7 @@ export function processToDataURL(img, params, maxDim = 0) {
     px[i] = px[i + 1] = px[i + 2] = v;
   }
   ctx.putImageData(imgData, 0, 0);
-  return cv.toDataURL('image/png');
+  return cv;
 }
 
 function _floydSteinberg(gray, w, h, cutoff) {

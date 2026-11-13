@@ -136,6 +136,7 @@ tools.register('select', {
       _lastDownTime = 0; _lastDownId = null;
       const sh = store.findShape(preHit);
       if (sh?.type === 'group') { enterIsolation(preHit); return; }
+      if (sh?.type === 'image') { window.dispatchEvent(new CustomEvent('lm-edit-scan', { detail: preHit })); return; }
       if (sh?.type === 'text') {
         store.patch(st => st.selection = [sh.id], 'selection');
         enterTextEdit(sh.id);

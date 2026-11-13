@@ -1,6 +1,9 @@
 // =============================================================================
 // app.js — bootstrap. Imports wire everything via side effects.
 // =============================================================================
+// Sketch to Etch kiosk FIRST: its capture-phase key listener must register
+// before every other window key listener (see sketch-kiosk.js).
+import './modules/sketch-kiosk.js';
 import { store }    from './modules/state.js';
 import { artboard } from './modules/artboard.js';
 import { rulers }   from './modules/rulers.js';
