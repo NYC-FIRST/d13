@@ -177,7 +177,18 @@ Even-odd is right for etch (holes read as see-through) but wrong for a **cut**: 
 | `image-etch-panel.js` | Raster Etch inspector controls + live preview + bake-to-`etchHref` + Trace to vector (imagetracerjs → paths) |
 | `etch-controls.js` | `ETCH_CONTROLS` list + `mountEtchControls()` — the single definition of the Raster Etch controls, shared by the inspector and the Sketch to Etch kiosk |
 | `scan-process.js` | Pure (no-DOM) pixel helpers: `flatten` (even light), `otsu`, `components`, `despeckle`, `autoParams` (etch Auto), `detectLogo`, `frameDiff`/`iou` (steadiness). Self-check: `node --no-warnings laser-maker/tools/scan-check.mjs` |
+| `sketch-kiosk.js` | Sketch to Etch webcam kiosk (topbar button / double-click an image / inspector "Edit in Sketch to Etch"). See "Sketch to Etch" below |
 | `progress.js` | Reusable global progress bar (singleton). `show/update/done/hide` + `raf()` yield helper. See "Progress Bar" below |
+
+### Sketch to Etch (webcam kiosk)
+
+`sketch-kiosk.js`: a modal with `data-stage` = `camera` | `edit`. The camera stage shows a live webcam (not mirrored), an optional Live B&W view and the detected logo box. Hold still mode auto-starts a 3-2-1 countdown once the paper is steady; click or Space works in any mode. The edit stage has an auto crop box (drag handles; dragging the photo moves it under the box), Eraser (⇧E), Lasso (Q), `[ ]` brush size, kiosk-only ⌘Z history, and the shared `mountEtchControls`. **Done** commits an Etch `image`:
+- `attrs.href` = cropped + erased source (JPEG); `attrs.etch` = kiosk params; `etchHref` and `_etchSig` are pre-baked so the panel watcher does not re-bake.
+- `attrs.scan = { v, src, crop, ops }` makes it re-openable. `src` is the un-erased photo (JPEG, ≤1600 px); `ops` are erase/lasso vectors in src px, painted white **before** etch. Reopening replaces the shape in place, keeping its center and width. `scan` is never exported.
+- **Key isolation:** `app.js` imports `sketch-kiosk.js` **first**, so its capture-phase `keydown` runs before every other window listener and `stopImmediatePropagation`s while the kiosk is open. Keep it first.
+- **Dev toggles** (Live B&W, Shadow flattening, Hold still/Shoot) are persisted in localStorage `lm-kiosk-dev`. Their final UX is pending the user's decision.
+- **Calibration knobs** (stillness thresholds, preview sizes, placement width) are constants at the top of the module.
+- Plan, decisions and test recipe: [`docs/sketch-to-etch-plan.md`](docs/sketch-to-etch-plan.md).
 
 ### Progress Bar (reusable)
 

@@ -1,6 +1,6 @@
 # Sketch to Etch — Plan (v1, interview in progress)
 
-Branch: `sketch-to-etch` (off `upstream/main`). Status: **P0, P1, P1b built** (shared controls, `scan-process.js`, inspector Auto). Next: P2 kiosk shell.
+Branch: `sketch-to-etch` (off `upstream/main`). Status: **P0–P4 built** — shared controls, `scan-process.js`, inspector Auto, and the kiosk (camera, Hold still, edit tools, Done, reopen). Remaining: tuning with real webcams, plus the pending UX decisions below.
 
 ## Goal
 
@@ -145,6 +145,12 @@ Each phase is shippable on its own and gets one commit.
 - **P3 — Edit stage.** Crop box and pan/zoom, eraser, lasso, kiosk undo/redo, shared etch controls, Auto-tune, the flatten toggle.
 - **P4 — Done and reopen.** Place or replace the shape, **Edit scan** button, double-click on an image, the autosave-quota toast.
 - **P5 — Docs and test.** Update `CLAUDE.md` and `docs/raster-image.md`. Run an end-to-end Playwright pass with Chromium `--use-fake-device-for-media-stream --use-file-for-fake-video-capture=<sketch>.y4m` to drive a real capture.
+
+## Testing
+
+- Pure pixel logic: `node --no-warnings laser-maker/tools/scan-check.mjs`.
+- **Fake webcam in Chrome.** Generate a Y4M clip (grayscale, 4:2:0 with U and V set to 128) and launch with `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream --use-file-for-fake-video-capture=<clip>.y4m`. With playwright-cli this goes through a config file (`launchOptions.channel: "chrome"`, plus those `args`). A clip of identical frames exercises Hold still. Verified this way: auto-capture, Space, the countdown, erase, lasso, undo/redo, crop and pan, Done, reopen by double-click, replace in place, canvas undo, Backspace isolation, Esc stopping the camera, Upload photo, and Retake not re-firing.
+- **Built during testing:** detection also drops pieces under 2% of the biggest ink piece. Without it, the camera noise in a flattened dark room grew the box to the whole frame.
 
 ## Deferred / ideas backlog
 
