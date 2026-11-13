@@ -15,92 +15,19 @@ import { toast } from './toast.js';
 import { artboard } from './artboard.js';
 import { uid } from './utils.js';
 import { mulMat, applyMatrixToD } from './expand-svg.js';
-import { DEFAULT_ETCH, processEtchImage, processEtchPreview, loadImage } from './image-filters.js';
+import { DEFAULT_ETCH, processEtchImage, processEtchPreview, loadImage, loadGray } from './image-filters.js';
+import { mountEtchControls } from './etch-controls.js';
+import { autoParams } from './scan-process.js';
 
 const $ = id => document.getElementById(id);
-
-// Control element refs.
-const C = {
-  brightness: $('ie-brightness'),
-  contrast:   $('ie-contrast'),
-  gamma:      $('ie-gamma'),
-  depth:      $('ie-depth'),
-  white:      $('ie-white'),
-  posterize:  $('ie-posterize'),
-  invert:     $('ie-invert'),
-  threshold:  $('ie-threshold'),
-  level:      $('ie-level'),
-  dither:     $('ie-dither'),
-  halftone:   $('ie-halftone'),
-  htsize:     $('ie-htsize'),
-  htangle:    $('ie-htangle'),
-  reset:      $('ie-reset'),
-  trace:      $('ie-trace'),
-};
-const ROWS = {
-  level:   $('ie-row-level'),
-  dither:  $('ie-row-dither'),
-  htsize:  $('ie-row-htsize'),
-  htangle: $('ie-row-htangle'),
-};
-
 const sig = p => JSON.stringify(p);
-const num = el => parseFloat(el.value) || 0;
-const btnOn = el => el.classList.contains('active');
 
-// Read all controls → params object.
-function readParams() {
-  return {
-    brightness: Math.round(num(C.brightness)),
-    contrast:   Math.round(num(C.contrast)),
-    gamma:      num(C.gamma),
-    depth:      Math.round(num(C.depth)),
-    whiteClip:  Math.round(num(C.white)),
-    posterize:  Math.round(num(C.posterize)),
-    invert:     btnOn(C.invert),
-    threshold:  btnOn(C.threshold),
-    level:      Math.round(num(C.level)),
-    dither:     C.dither.value,
-    halftone:   btnOn(C.halftone),
-    htSize:     Math.round(num(C.htsize)),
-    htAngle:    Math.round(num(C.htangle)),
-  };
-}
-
-function setSliderVal(el, text) {
-  const span = el.closest('.slider-ctrl')?.querySelector('.slider-val');
-  if (span) span.textContent = text;
-}
-function setToggle(el, on, label) {
-  el.classList.toggle('active', on);
-  el.textContent = on ? 'On' : (label || 'Off');
-}
-
-// Write params → controls (called when selection/params change, not mid-drag).
-function setControls(p) {
-  C.brightness.value = p.brightness; setSliderVal(C.brightness, `${p.brightness}`);
-  C.contrast.value   = p.contrast;   setSliderVal(C.contrast, `${p.contrast}`);
-  C.gamma.value      = p.gamma;      setSliderVal(C.gamma, p.gamma.toFixed(2));
-  C.depth.value      = p.depth;      setSliderVal(C.depth, `${p.depth} %`);
-  C.white.value      = p.whiteClip;  setSliderVal(C.white, `${p.whiteClip} %`);
-  C.posterize.value  = p.posterize;  setSliderVal(C.posterize, p.posterize >= 2 ? `${p.posterize}` : 'Off');
-  C.level.value      = p.level;      setSliderVal(C.level, `${p.level} %`);
-  C.htsize.value     = p.htSize;     setSliderVal(C.htsize, `${p.htSize} px`);
-  C.htangle.value    = p.htAngle;    setSliderVal(C.htangle, `${p.htAngle} °`);
-  C.dither.value     = p.dither;
-  setToggle(C.invert, p.invert);
-  setToggle(C.threshold, p.threshold);
-  setToggle(C.halftone, p.halftone);
-  syncRowVisibility();
-}
-
-function syncRowVisibility() {
-  const th = btnOn(C.threshold), ht = btnOn(C.halftone);
-  ROWS.level.style.display   = th ? '' : 'none';
-  ROWS.dither.style.display  = th ? '' : 'none';
-  ROWS.htsize.style.display  = ht ? '' : 'none';
-  ROWS.htangle.style.display = ht ? '' : 'none';
-}
+// Controls are generated from the shared list in etch-controls.js.
+const controls = mountEtchControls($('appearance-image-etch'), {
+  onInput: p => { _interacting = true; const sh = selectedEtchImage(); if (sh) livePreview(sh, p); },
+  onChange: p => { _interacting = false; commitParams(p); },
+  onAuto: autoTune,
+});
 
 // -------- Selected image helpers --------
 function selectedEtchImage() {
@@ -146,56 +73,27 @@ function bakeFull(id) {
 // -------- Wiring --------
 let _interacting = false;   // true while a slider is being dragged → suppress sync
 
-// Commit current controls to the selected image's attrs.etch (undoable).
-function commitParams() {
+// Commit params to the selected image's attrs.etch (undoable).
+function commitParams(params, label = 'image-etch-params') {
   const sh = selectedEtchImage();
   if (!sh) return;
-  const params = readParams();
   store.commit(() => {
     const live = store.findShape(sh.id);
     if (live && live.type === 'image') live.attrs.etch = params;
-  }, 'image-etch-params');
+  }, label);
 }
 
-// Sliders: live preview on input, commit on change.
-for (const el of [C.brightness, C.contrast, C.gamma, C.depth, C.white, C.posterize, C.level, C.htsize, C.htangle]) {
-  el.addEventListener('input', () => {
-    _interacting = true;
-    const p = readParams();
-    // Keep the readout in sync while dragging.
-    if (el === C.gamma) setSliderVal(el, num(el).toFixed(2));
-    else if (el === C.posterize) setSliderVal(el, p.posterize >= 2 ? `${p.posterize}` : 'Off');
-    else setSliderVal(el, el.dataset.unit ? `${Math.round(num(el))} ${el.dataset.unit}` : `${Math.round(num(el))}`);
-    const sh = selectedEtchImage();
-    if (sh) livePreview(sh, p);
-  });
-  el.addEventListener('change', () => { _interacting = false; commitParams(); });
+// Auto: tune params for crisp ink-on-paper 1-bit from the source pixels.
+// Params only (incl. even lighting) — the source pixels are never rewritten.
+function autoTune() {
+  const sh = selectedEtchImage();
+  if (!sh) return;
+  loadGray(sh.attrs.href).then(({ gray, w, h, longest }) => {
+    const p = { ...DEFAULT_ETCH, ...sh.attrs.etch, ...autoParams(gray, w, h, longest) };
+    controls.set(p);
+    commitParams(p, 'etch-auto');
+  }).catch(() => toast('Auto failed'));
 }
-
-// Dither select: commit immediately.
-C.dither.addEventListener('change', commitParams);
-
-// Toggle buttons. Threshold and Halftone are mutually exclusive.
-C.invert.addEventListener('click', () => { setToggle(C.invert, !btnOn(C.invert)); commitParams(); });
-C.threshold.addEventListener('click', () => {
-  const on = !btnOn(C.threshold);
-  setToggle(C.threshold, on);
-  if (on) setToggle(C.halftone, false);
-  syncRowVisibility();
-  commitParams();
-});
-C.halftone.addEventListener('click', () => {
-  const on = !btnOn(C.halftone);
-  setToggle(C.halftone, on);
-  if (on) setToggle(C.threshold, false);
-  syncRowVisibility();
-  commitParams();
-});
-
-C.reset.addEventListener('click', () => {
-  setControls({ ...DEFAULT_ETCH });
-  commitParams();
-});
 
 // -------- Trace to vector --------
 // Convert the processed (baked) etch pixels into filled vector paths and replace
@@ -381,7 +279,7 @@ function traceSelected() {
   }).catch(() => toast('Trace failed'));
 }
 
-C.trace.addEventListener('click', traceSelected);
+$('ie-trace').addEventListener('click', traceSelected);
 
 // -------- Sync + bake watcher --------
 let _shownSig = null;
@@ -392,7 +290,7 @@ store.subscribe(() => {
   // Refresh controls when the params changed underneath us (selection/undo/redo)
   // — but never while the user is actively dragging a slider.
   if (!_interacting && s !== _shownSig) {
-    setControls({ ...DEFAULT_ETCH, ...sh.attrs.etch });
+    controls.set(sh.attrs.etch);
     _shownSig = s;
   }
   // Re-bake if the cached pixels are stale relative to the params.

@@ -6,12 +6,15 @@
 // processed and survives the Illustrator → Epilog pipeline unchanged.
 //
 // Pipeline order (per pixel, then spatial passes):
-//   grayscale → brightness → contrast → gamma → invert → depth → white-clip
+//   grayscale → [even lighting] → brightness → contrast → gamma → invert → depth → white-clip
 //     → posterize → ONE binarizer (halftone | threshold[/dither] | none)
+//     → despeckle (plain threshold only)
 // =============================================================================
+import { despeckle, toGray, flatten } from './scan-process.js';
 
 // ---- Default param set (neutral = plain grayscale) ----
 export const DEFAULT_ETCH = {
+  flatten: false,    // even lighting: divide out shadows / lamp gradient (photos of paper)
   brightness: 0,     // -100..100  (add)
   contrast: 100,     // -100..100  (scale around mid-gray)
   gamma: 1,          // 0.1..3     (midtone curve)
@@ -25,6 +28,7 @@ export const DEFAULT_ETCH = {
   halftone: false,   // clustered-dot screen → 1-bit
   htSize: 6,         // 2..16 px   dot cell size
   htAngle: 45,       // 0..90 deg  screen angle
+  despeckle: 0,      // 0 = off, else speck diameter in SOURCE px — dark islands < d² wiped
 };
 
 export function defaultEtchParams() { return { ...DEFAULT_ETCH }; }
@@ -54,6 +58,7 @@ const BAYER4 = [
 export function processToDataURL(img, params, maxDim = 0) {
   const p = { ...DEFAULT_ETCH, ...params };
   let w = img.naturalWidth || 1, h = img.naturalHeight || 1;
+  const natW = w;
   if (maxDim && Math.max(w, h) > maxDim) {
     const k = maxDim / Math.max(w, h);
     w = Math.max(1, Math.round(w * k));
@@ -81,9 +86,11 @@ export function processToDataURL(img, params, maxDim = 0) {
 
   // Tonal pass → grayscale buffer (one value per pixel).
   const N = w * h;
-  const gray = new Float32Array(N);
-  for (let i = 0, j = 0; i < px.length; i += 4, j++) {
-    let v = px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114; // luma
+  // Luma first; even lighting is a spatial pass on it (blur radius scales with
+  // the image, so previews match the full-res bake).
+  const gray = p.flatten ? flatten(toGray(px, w, h), w, h) : toGray(px, w, h);
+  for (let j = 0; j < N; j++) {
+    let v = gray[j];
     v += bright;
     v = cFactor * (v - 128) + 128;                          // contrast
     v = 255 * Math.pow(Math.max(0, Math.min(1, v / 255)), invGamma); // gamma
@@ -102,6 +109,13 @@ export function processToDataURL(img, params, maxDim = 0) {
     if (p.dither === 'floyd')      _floydSteinberg(gray, w, h, cutoff);
     else if (p.dither === 'ordered') _ordered(gray, w, h, cutoff);
     else                            { for (let j = 0; j < N; j++) gray[j] = gray[j] < cutoff ? 0 : 255; }
+  }
+
+  // Despeckle only a plain 1-bit threshold — on dither/halftone the dots ARE
+  // the image. Size is in source px, so scale it for downscaled previews.
+  if (p.despeckle > 0 && p.threshold && !p.halftone && p.dither === 'none') {
+    const d = p.despeckle * (w / natW);
+    despeckle(gray, w, h, d * d);
   }
 
   // Write grayscale back to RGBA (alpha preserved).
@@ -160,6 +174,24 @@ function _halftone(gray, w, h, size, angleDeg) {
       gray[i] = dist < radius ? 0 : 255;
     }
   }
+}
+
+// Image → grayscale buffer (longest side capped at maxDim) for analysis, e.g.
+// the Auto button. White under transparency, same as the etch pipeline.
+export function loadGray(href, maxDim = 600) {
+  return loadImage(href).then(img => {
+    let w = img.naturalWidth || 1, h = img.naturalHeight || 1;
+    const k = Math.min(1, maxDim / Math.max(w, h));
+    w = Math.max(1, Math.round(w * k)); h = Math.max(1, Math.round(h * k));
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    return { gray: toGray(ctx.getImageData(0, 0, w, h).data, w, h), w, h,
+             longest: Math.max(img.naturalWidth, img.naturalHeight) };
+  });
 }
 
 // ---- Convenience wrappers ----
