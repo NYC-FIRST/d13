@@ -14,7 +14,7 @@ student can reopen the scan to re-crop or re-erase it.
 
 | # | Topic | Decision |
 |---|-------|----------|
-| D1 | Camera | Built-in laptop webcam; the student holds the paper up to the screen. The preview is mirrored (Photo Booth); the capture is **always un-mirrored**. |
+| D1 | Camera | Built-in laptop webcam; the student holds the paper up to the screen. **The preview is not mirrored**, so the drawing reads correctly while framing it. The capture is un-mirrored too: what you see is what you get. |
 | D2 | Entry | **Sketch to Etch** button in the topbar (next to Import Image). It opens a floating kiosk modal. |
 | D3 | Capture | Click or Space starts a 3-2-1 countdown with sound effects, then a shutter sound, a white flash and a freeze frame. |
 | D4 | Crop | An auto-detected crop box with handles to resize it. Dragging the image pans it under the box; scroll or pinch zooms. |
@@ -25,6 +25,9 @@ student can reopen the scan to re-crop or re-erase it.
 | D9 | Any image | The kiosk's edit stage also works on ordinary images: an **Upload photo** button in the kiosk (a fallback when there is no camera or permission is denied, and handy as dev fixtures) and **Edit scan** on any raster image. |
 | D10 | Etch controls | The kiosk shows the **same controls as the Raster Etch panel**, for now. ⚠️ They may later shrink to a basic set plus an **Advanced** caret, so both UIs must render from one shared control list (see P0). |
 | D11 | Keystone | **Deferred.** Documented below and not built. |
+| D12 | Straighten | **None.** No rotate slider; a tilted shot gets retaken. Keystone covers this later. |
+| D13 | Multiple drawings | Auto-crop wraps **all ink on the page** (everything not touching the border). |
+| D14 | Despeckle | It is an etch param, so it shows in the **inspector's Raster Etch panel too**, for any etch image. |
 
 ## Architecture
 
@@ -84,7 +87,7 @@ uneven lamp light, which global contrast and gamma cannot fix.
 1. Flatten (if on), then pick the Otsu threshold and binarize.
 2. Find connected components of dark pixels.
 3. **Drop components that touch the image border.** In a held-up shot those are the room behind the paper, the paper edges and fingers.
-4. Merge the remaining components into a cluster around the largest one (gap ≤ ~5% of width). The crop is the cluster's bbox plus 6% padding.
+4. The crop is the union bbox of all remaining components (D13) plus 6% padding. Before taking the union, drop components smaller than the despeckle size so dust cannot stretch the box.
 5. Suggested params: `threshold: true`, `level = otsu%` (the Otsu cut is computed on the same flattened pixels that become `href`, so it carries over exactly), contrast and gamma neutral, and `despeckle` derived from median stroke thickness.
 - `ponytail:` ceiling. If the logo touches the frame edge, step 3 drops it. The live viewfinder's detect box and a framing guide reduce this. Upgrade path: detect the paper region (largest bright quad) and drop only components outside it.
 
@@ -96,7 +99,7 @@ uneven lamp light, which global contrast and gamma cannot fix.
 ┌──────────────────────────── Sketch to Etch ───────────────────────── [✕] ┐
 │ ┌──┐ ┌───────────────────────────────────────────┐ ┌──────────────────┐ │
 │ │⬚ │ │                                           │ │ Auto-tune  ↻     │ │
-│ │✎ │ │   camera: mirrored live view (B&W if on)  │ │ Despeckle  ──●── │ │
+│ │✎ │ │   camera: live view (B&W if on)           │ │ Despeckle  ──●── │ │
 │ │◌ │ │   + dashed detect box                     │ │ Brightness ──●── │ │
 │ │  │ │   edit:   photo + crop box, dimmed outside│ │ Contrast   ──●── │ │
 │ │↶ │ │                                           │ │ … (shared etch   │ │
@@ -107,7 +110,7 @@ uneven lamp light, which global contrast and gamma cannot fix.
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Camera stage.** `getUserMedia({video:{width:{ideal:1920}}})`, with the video mirrored through CSS. Live B&W (when on) draws the video at about 320 px each `requestAnimationFrame`, applies flatten and Otsu, and shows the detect box at about 5 fps. Clear messages for permission denied or no camera, each pointing to Upload photo.
+- **Camera stage.** `getUserMedia({video:{width:{ideal:1920}}})`. The video is **not mirrored** (D1). Live B&W (when on) draws the video at about 320 px each `requestAnimationFrame`, applies flatten and Otsu, and shows the detect box at about 5 fps. Clear messages for permission denied or no camera, each pointing to Upload photo.
 - **Countdown.** Big numerals. WebAudio plays a beep on 3, 2 and 1 and a noise-burst shutter, so there are no audio assets. Then a white flash. Space during the countdown cancels it.
 - **Edit stage.** Live etch preview at low resolution while dragging and full resolution on release (the same pattern as `image-etch-panel.js`). Tools use Illustrator keys where one exists: **V** crop/pan, **⇧E** eraser, **Q** lasso, **[ ]** brush size, **⌘Z / ⇧⌘Z** kiosk history. Kiosk history is separate from canvas undo, and the kiosk swallows keys so they do not reach the canvas tools.
 - **Done.**
@@ -136,9 +139,8 @@ Each phase is shippable on its own and gets one commit.
 
 ## Open questions (next interview round)
 
-1. **Mirrored preview.** Photo Booth mirrors the preview, but a held-up drawing then reads backwards on screen while the student frames it. Mirror, don't mirror, or a toggle?
-2. **Straighten.** Add a small rotate slider (±15°) in the edit stage for tilted paper? This is a cheap stand-in for keystone.
-3. **Multiple drawings on one page.** Crop to the largest cluster (current plan), to all the ink, or let the student tap one?
-4. **Despeckle in the inspector.** It becomes an etch param, so it appears in the Raster Etch panel too. OK?
-5. **Countdown.** Is 3 s right? Should the sounds be a Photo Booth–like beep and shutter, or something more playful?
-6. ⚠️ **Dev toggles (D6).** Pending the user's decision on the final UX.
+Round 3 answered: D1 (no mirror), D12 (no straighten), D13 (all ink), D14 (despeckle in inspector).
+
+1. **Countdown.** Defaulting to 3 s, WebAudio beeps on 3-2-1, a noise-burst shutter and a white flash. Change only if the user wants something more playful.
+2. ⚠️ **Dev toggles (D6).** Pending the user's decision on the final UX.
+3. ⚠️ **Etch controls cut (D10).** Pending the user's decision on the basic set vs. the Advanced caret.
