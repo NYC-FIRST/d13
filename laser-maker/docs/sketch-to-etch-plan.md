@@ -1,6 +1,6 @@
 # Sketch to Etch — Plan (v1, interview in progress)
 
-Branch: `sketch-to-etch` (off `upstream/main`). Status: **planning — no code yet.**
+Branch: `sketch-to-etch` (off `upstream/main`). Status: **P0, P1, P1b built** (shared controls, `scan-process.js`, inspector Auto). Next: P2 kiosk shell.
 
 ## Goal
 
@@ -30,6 +30,7 @@ student can reopen the scan to re-crop or re-erase it.
 | D14 | Despeckle | It is an etch param, so it shows in the **inspector's Raster Etch panel too**, for any etch image. |
 | D15 | Capture mode | A dev toggle switches between **Hold still** (auto-capture once the paper is steady) and **Shoot** (click or Space only). It is visible in the kiosk and defaults to **Hold still**. Click or Space works in both modes as a manual override. ⚠️ The user will decide the final UX later, together with D6. |
 | D16 | Inspector Auto | An **Auto** button in the canvas inspector's Raster Etch panel tunes the etch params for any etch image, using the same `autoParams()` as the kiosk's Auto-tune. It is one shared control, so both UIs get it from P0's schema. |
+| D17 | Even light = etch param | **Changed during build.** Shadow flattening is the etch param `flatten` ("Even light" toggle), not a step baked into `href`. Testing showed that without it the inspector's Auto turned a shadowed photo half black. So Auto turns it on, and the kiosk's Shadow-flattening toggle just flips `etch.flatten`. `scan.flatten` is gone. |
 
 ## Architecture
 
@@ -43,12 +44,11 @@ to produce an `image` shape. Nothing new is needed on the canvas side.
 { type: 'image', processType: 'etch',
   attrs: {
     x, y, w, h, naturalW, naturalH,
-    href,            // rendered source: flatten → crop → erase ops  (JPEG data URL)
-    etch: { ...DEFAULT_ETCH, threshold: true, level: <auto>, despeckle: <n> },
+    href,            // rendered source: crop → erase ops  (JPEG data URL)
+    etch: { ...DEFAULT_ETCH, flatten: true, threshold: true, level: <auto>, despeckle: <n> },
     scan: {          // present ⇒ re-openable; ignored by render + export
       v: 1,
       src,           // un-mirrored capture, longest side ≤ 1600 px, JPEG q≈0.85
-      flatten: true, // shadow flattening applied before crop
       crop: { x, y, w, h },                       // src px
       ops:  [{ t: 'erase'|'lasso', pts: [[x,y]…], r }],  // src px, painted white
     },
@@ -63,15 +63,15 @@ to produce an `image` shape. Nothing new is needed on the canvas side.
 
 ```
 capture (un-mirrored) ─► src
-src ─► [flatten?] ─► crop ─► ops (white) ─► href            (scan-process.js, kiosk)
-href ─► existing etch pipeline (+ despeckle) ─► etchHref    (image-filters.js, kiosk preview + canvas)
+src ─► crop ─► ops (white) ─► href                                  (kiosk)
+href ─► etch pipeline: [even light] → tones → threshold → despeckle ─► etchHref   (image-filters.js)
 ```
 
 ### Files
 
 | File | Change |
 |------|--------|
-| `modules/scan-process.js` | **New.** Pure pixel functions: `flatten`, `otsu`, `detectLogo`, `renderSource(src, scan)`, `despeckle`. They take and return plain typed arrays, so they can be tested without a DOM. |
+| `modules/scan-process.js` | **New.** ✅ Pure pixel functions: `flatten`, `otsu`, `components`, `despeckle`, `autoParams`, `detectLogo`, `frameDiff`, `iou`. (Crop/erase rendering needs canvas, so it lives in the kiosk.) They take and return plain typed arrays, so they can be tested without a DOM. |
 | `modules/sketch-kiosk.js` | **New.** The modal: a state machine (`camera → countdown → edit`), the camera, the tools, kiosk history, and Done/replace. |
 | `modules/etch-controls.js` | **New.** `ETCH_CONTROLS` schema plus `renderEtchControls(container, {onInput, onChange})`, shared by the inspector and the kiosk (D10). Each entry carries an `advanced` flag, so a later cut is a one-flag edit. |
 | `modules/image-filters.js` | Add a `despeckle` param (0 = off) after the binarizer. |
@@ -90,17 +90,15 @@ uneven lamp light, which global contrast and gamma cannot fix.
 2. Find connected components of dark pixels.
 3. **Drop components that touch the image border.** In a held-up shot those are the room behind the paper, the paper edges and fingers.
 4. The crop is the union bbox of all remaining components (D13) plus 6% padding. Before taking the union, drop components smaller than the despeckle size so dust cannot stretch the box.
-5. Suggested params: `threshold: true`, `level = otsu%` (the Otsu cut is computed on the same flattened pixels that become `href`, so it carries over exactly), contrast and gamma neutral, and `despeckle` derived from median stroke thickness.
+5. Suggested params: `threshold: true`, `level = otsu%` (the Otsu cut is computed on the flattened gray the etch pipeline thresholds, so it carries over exactly), contrast and gamma neutral, and `despeckle` sized to the image (`autoDespeckle`, ~longest/250).
 - `ponytail:` ceiling. If the logo touches the frame edge, step 3 drops it. The live viewfinder's detect box and a framing guide reduce this. Upgrade path: detect the paper region (largest bright quad) and drop only components outside it.
 
 **Despeckle.** After binarizing, run a connected-components pass and flip dark islands smaller than N px² to white.
 
 **`autoParams(gray)`** (shared by the kiosk's Auto-tune and the inspector's Auto, D16). It returns
-`{ ...DEFAULT_ETCH, threshold: true, level: otsu%, despeckle: f(median stroke) }`; detection
+`{ flatten: true, neutral tones, threshold: true, level: otsu% of flattened gray, despeckle }`; detection
 step 5 is this function. In the inspector it reads `attrs.href` and commits the params as one
-undo step labelled `'etch-auto'`. It only sets params. It never applies flattening, because
-flattening rewrites the source pixels, which only the kiosk does. Scans already have flattening
-baked into `href`; plain imports get params only.
+undo step labelled `'etch-auto'`. It only sets params (Even light on); source pixels never change (D17).
 - `ponytail:` ceiling. Otsu assumes ink on paper (two tones). On a photo it gives a hard 1-bit cut. That is acceptable for an etch Auto, and the student can switch Threshold off afterwards.
 
 **Steadiness (`isSteady`, Hold still mode, D15).** This runs inside the same ~320 px live loop as

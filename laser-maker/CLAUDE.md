@@ -175,6 +175,8 @@ Even-odd is right for etch (holes read as see-through) but wrong for a **cut**: 
 | `import-svg.js` | SVG import (→ editable group of paths) and raster image import (→ `image`, base64) via button + drag-drop. Falls back to `rawsvg` on parse failure or user request. |
 | `image-filters.js` | Raster pixel pipeline for Raster Etch (grayscale/contrast/threshold/dither/halftone…); bakes to data URL |
 | `image-etch-panel.js` | Raster Etch inspector controls + live preview + bake-to-`etchHref` + Trace to vector (imagetracerjs → paths) |
+| `etch-controls.js` | `ETCH_CONTROLS` list + `mountEtchControls()` — the single definition of the Raster Etch controls, shared by the inspector and the Sketch to Etch kiosk |
+| `scan-process.js` | Pure (no-DOM) pixel helpers: `flatten` (even light), `otsu`, `components`, `despeckle`, `autoParams` (etch Auto), `detectLogo`, `frameDiff`/`iou` (steadiness). Self-check: `node --no-warnings laser-maker/tools/scan-check.mjs` |
 | `progress.js` | Reusable global progress bar (singleton). `show/update/done/hide` + `raf()` yield helper. See "Progress Bar" below |
 
 ### Progress Bar (reusable)
