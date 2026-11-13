@@ -1907,6 +1907,8 @@ input:invalid { color: var(--accent); }
   position: relative; min-height: 64px;
 }
 .kiosk-spacer { flex: 1; }
+.kiosk-cam { width: auto; max-width: 220px; }
+.kiosk-cam[hidden] { display: none; }
 .kiosk-shutter {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: 52px; height: 52px; border-radius: 50%;

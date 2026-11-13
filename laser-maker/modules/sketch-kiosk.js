@@ -51,6 +51,7 @@ const K = {
   shutter: $('kiosk-shutter'), upload: $('kiosk-upload-input'), retake: $('kiosk-retake'),
   cancel: $('kiosk-cancel'), close: $('kiosk-close'), done: $('kiosk-done'),
   liveBW: $('kiosk-dev-livebw'), flatten: $('kiosk-dev-flatten'), res: $('kiosk-dev-res'),
+  cam: $('kiosk-cam'),
 };
 const ctx = K.canvas.getContext('2d');
 
@@ -205,14 +206,57 @@ function enterEdit(c, init = {}) {
 }
 
 // ---- Camera stage ----
+// Photo Booth behavior: the built-in FaceTime camera, full native frame.
+// - Prefer the built-in camera: Chrome on macOS often defaults to an iPhone
+//   (Continuity Camera), which streams VERTICAL when the phone is upright.
+// - resizeMode 'none' + the camera's max native size: without it Chrome
+//   crops/scales the sensor frame to whatever shape was asked for.
+// A picked camera (footer select) is remembered in localStorage.
+const CAM_KEY = 'lm-kiosk-camera';
+const BUILT_IN = /facetime|built-?in|integrated/i;
+const camConstraints = id => ({
+  audio: false,
+  video: { ...(id && { deviceId: { exact: id } }), resizeMode: { ideal: 'none' }, width: { ideal: 4096 }, height: { ideal: 2160 } },
+});
+
+async function openStream() {
+  const md = navigator.mediaDevices;
+  let saved = null;
+  try { saved = localStorage.getItem(CAM_KEY); } catch (_) { /* ignore */ }
+  let s;
+  try { s = await md.getUserMedia(camConstraints(saved)); }
+  catch (e) { if (!saved || e.name === 'NotAllowedError') throw e; s = await md.getUserMedia(camConstraints(null)); }   // saved cam gone
+  // Labels exist only after permission: now steer to the built-in camera.
+  const cams = (await md.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const curId = s.getVideoTracks()[0].getSettings().deviceId;
+  if (!saved) {
+    const builtIn = cams.find(d => BUILT_IN.test(d.label));
+    if (builtIn && builtIn.deviceId !== curId) {
+      s.getTracks().forEach(t => t.stop());
+      s = await md.getUserMedia(camConstraints(builtIn.deviceId));
+    }
+  }
+  // Largest native (uncropped) mode the camera has.
+  const track = s.getVideoTracks()[0], cap = track.getCapabilities?.();
+  if (cap?.width?.max && cap?.height?.max) {
+    await track.applyConstraints({ width: cap.width.max, height: cap.height.max, resizeMode: 'none' }).catch(() => {});
+  }
+  // Camera picker (only worth showing with 2+ cameras).
+  const id = track.getSettings().deviceId;
+  K.cam.replaceChildren(...cams.map(d => Object.assign(document.createElement('option'), {
+    value: d.deviceId, textContent: d.label || 'Camera', selected: d.deviceId === id,
+  })));
+  K.cam.hidden = cams.length < 2;
+  return s;
+}
+
 async function startCamera() {
   setStage('camera');
   showMsg('Starting camera…');
   if (!navigator.mediaDevices?.getUserMedia) { showMsg('No camera access here. Use Upload photo.'); return; }
   let s;
   try {
-    // Ask high; the browser picks the camera's best mode at or under this.
-    s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 4096 }, height: { ideal: 2160 } }, audio: false });
+    s = await openStream();
   } catch (e) {
     showMsg(e.name === 'NotAllowedError' ? 'The camera is blocked. Allow it in the address bar, or use Upload photo.'
       : e.name === 'NotFoundError' ? 'No camera found. Use Upload photo.'
@@ -223,7 +267,8 @@ async function startCamera() {
   stream = s;
   K.video.srcObject = s;
   try { await K.video.play(); } catch (_) { /* autoplay muted — fine */ }
-  K.res.textContent = `${K.video.videoWidth}×${K.video.videoHeight}`;   // what the webcam really delivers
+  const label = s.getVideoTracks()[0].label;
+  K.res.textContent = `${label ? label.replace(/\s*\(.*\)$/, '') + ' · ' : ''}${K.video.videoWidth}×${K.video.videoHeight}`;
   showMsg('');
   armed = true; stillMs = 0; prevGray = null;
   raf = requestAnimationFrame(liveLoop);
@@ -682,6 +727,11 @@ $('kiosk-brush-down').addEventListener('click', () => setBrush(brush / 1.25));
 $('kiosk-brush-up').addEventListener('click', () => setBrush(brush * 1.25));
 K.shutter.addEventListener('click', () => (counting ? cancelCountdown() : startCountdown()));
 K.retake.addEventListener('click', () => { src = work = preview = cur = null; startCamera().then(() => { armed = false; }); });
+K.cam.addEventListener('change', () => {
+  try { localStorage.setItem(CAM_KEY, K.cam.value); } catch (_) { /* ignore */ }
+  stopCamera();
+  startCamera();
+});
 K.cancel.addEventListener('click', closeKiosk);
 K.close.addEventListener('click', closeKiosk);
 K.done.addEventListener('click', done);
