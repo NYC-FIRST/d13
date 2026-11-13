@@ -32,9 +32,11 @@ assert.ok(level > 10 && level < 90, `level ${level}`);
 // Paper fully inside the frame on a dark room: flattening leaves a dark ring
 // around the paper edge that must not swallow the crop.
 const room = new Float32Array(W * H);
+let seed = 7;
+const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
 for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
   const onPaper = x >= 30 && x < 170 && y >= 20 && y < 130;
-  room[y * W + x] = onPaper ? 220 : 40;
+  room[y * W + x] = onPaper ? 220 : 40 + rnd() * 24;              // noisy webcam room
   if (x >= 80 && x < 110 && y >= 60 && y < 90) room[y * W + x] = 20;   // solid ink blob
 }
 const r = detectLogo(room, W, H).box;

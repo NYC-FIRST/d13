@@ -136,10 +136,10 @@ export const autoDespeckle = longest => Math.max(1, Math.min(12, Math.round(long
 // pipeline thresholds.
 // ponytail: Otsu assumes two tones (ink + paper); on a photo it gives a hard
 // 1-bit cut. Fine for an etch Auto — the student can switch Threshold off.
-export function autoParams(gray, w, h, longest = Math.max(w, h)) {
-  const { t } = otsu(flatten(gray, w, h));
+export function autoParams(gray, w, h, longest = Math.max(w, h), { flat = true } = {}) {
+  const { t } = otsu(flat ? flatten(gray, w, h) : gray);
   return {
-    flatten: true, brightness: 0, contrast: 0, gamma: 1, invert: false, depth: 100, whiteClip: 100,
+    flatten: flat, brightness: 0, contrast: 0, gamma: 1, invert: false, depth: 100, whiteClip: 100,
     posterize: 0, threshold: true, level: Math.round((t / 255) * 100), dither: 'none',
     halftone: false, despeckle: autoDespeckle(longest),
   };
@@ -150,8 +150,8 @@ export function autoParams(gray, w, h, longest = Math.max(w, h)) {
 //
 // Rule: ink = dark components that do NOT touch the frame edge. In a held-up
 // shot, edge-touching dark stuff is the room, the paper's edge or fingers.
-// Also dropped: dust (tiny) and big sparse rings (the dark halo flattening
-// leaves around a paper held fully inside the frame).
+// Also dropped: dust and camera noise (tiny, or < 2% of the biggest piece) and
+// big sparse rings (the dark halo flattening leaves around a held-up paper).
 // ponytail: a logo touching the frame edge gets dropped too. The live
 // viewfinder's detect box shows students to back off. Upgrade path: detect the
 // paper region (largest bright quad) and drop only components outside it.
@@ -161,13 +161,19 @@ export function detectLogo(gray, w, h, { flat = true } = {}) {
   const level = Math.round((t / 255) * 100);
   if (m1 - m0 < 40) return { box: null, level, work };   // blank page / no contrast
 
-  const minArea = Math.max(4, (Math.max(w, h) / 250) ** 2);
   const { comps } = components(work, w, h, t);
-  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
-  for (const c of comps) {
-    if (c.border || c.area < minArea) continue;
+  const ink = comps.filter(c => {
+    if (c.border) return false;
     const bw = c.x1 - c.x0 + 1, bh = c.y1 - c.y0 + 1;
-    if (bw * bh > 0.5 * w * h && c.area / (bw * bh) < 0.08) continue;   // paper-edge ring
+    return !(bw * bh > 0.5 * w * h && c.area / (bw * bh) < 0.08);     // paper-edge ring
+  });
+  // Dust / camera noise (flattening turns a dark room into speckle): drop
+  // pieces under an absolute floor or 2% of the biggest ink piece.
+  const biggest = ink.reduce((m, c) => Math.max(m, c.area), 0);
+  const minArea = Math.max(4, (Math.max(w, h) / 250) ** 2, 0.02 * biggest);
+  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+  for (const c of ink) {
+    if (c.area < minArea) continue;
     x0 = Math.min(x0, c.x0); y0 = Math.min(y0, c.y0);
     x1 = Math.max(x1, c.x1); y1 = Math.max(y1, c.y1);
   }
