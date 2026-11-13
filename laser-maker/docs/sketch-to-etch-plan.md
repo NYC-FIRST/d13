@@ -44,18 +44,18 @@ to produce an `image` shape. Nothing new is needed on the canvas side.
 { type: 'image', processType: 'etch',
   attrs: {
     x, y, w, h, naturalW, naturalH,
-    href,            // rendered source: crop → erase ops  (JPEG data URL)
+    href,            // cropped source, UN-erased (JPEG data URL); ops apply as an output mask
     etch: { ...DEFAULT_ETCH, flatten: true, threshold: true, level: <auto>, despeckle: <n> },
     scan: {          // present ⇒ re-openable; ignored by render + export
       v: 1,
       src,           // un-mirrored capture, longest side ≤ 1600 px, JPEG q≈0.85
       crop: { x, y, w, h },                       // src px
-      ops:  [{ t: 'erase'|'lasso', pts: [[x,y]…], r }],  // src px, painted white
+      ops:  [{ t: 'erase'|'lasso', pts: [[x,y]…], r }],  // src px; forced white in the etch OUTPUT
     },
   } }
 ```
 
-- Erasing paints white onto the **source** before etch, so erasures survive later slider tweaks.
+- Erasing is an **output mask** (`scanEraser`): etch is computed from the un-erased pixels, then erased pixels are forced white, so erasures survive later slider tweaks. *(Changed after user testing: painting white into the source before etch made Even light turn the pixels beside the stroke black.)*
 - Ops are vectors in source pixels: small, independent of resolution, and undo is `ops.pop()`.
 - `scan` is **not exported**, because export writes only `etchHref`. Re-importing the SVG keeps the pixels but loses reopen. That is accepted.
 
@@ -63,8 +63,8 @@ to produce an `image` shape. Nothing new is needed on the canvas side.
 
 ```
 capture (un-mirrored) ─► src
-src ─► crop ─► ops (white) ─► href                                  (kiosk)
-href ─► etch pipeline: [even light] → tones → threshold → despeckle ─► etchHref   (image-filters.js)
+src ─► crop ─► href                                                         (kiosk)
+href ─► etch pipeline: [even light] → tones → threshold → erase mask → despeckle ─► etchHref
 ```
 
 ### Files

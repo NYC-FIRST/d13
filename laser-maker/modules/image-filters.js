@@ -55,11 +55,16 @@ const BAYER4 = [
 
 // ---- Core: process a loaded <img> or <canvas> → data URL / canvas ----
 // maxDim: if set, downscale longest side to this many px (fast live preview).
-export function processToDataURL(img, params, maxDim = 0) {
-  return processToCanvas(img, params, maxDim).toDataURL('image/png');
+// erase (optional): (ctx, w, h) => paints erased areas opaque on a blank w×h
+// canvas (see scanEraser). Applied to the OUTPUT only: everything is computed
+// from the un-erased pixels, then erased pixels are forced white (no burn, even
+// with Invert). Painting white into the source instead skews the even-light
+// blur, and pixels beside the stroke flip to black — erasing grew black.
+export function processToDataURL(img, params, maxDim = 0, erase = null) {
+  return processToCanvas(img, params, maxDim, erase).toDataURL('image/png');
 }
 
-export function processToCanvas(img, params, maxDim = 0) {
+export function processToCanvas(img, params, maxDim = 0, erase = null) {
   const p = { ...DEFAULT_ETCH, ...params };
   let w = img.naturalWidth || img.width || 1, h = img.naturalHeight || img.height || 1;
   const natW = w;
@@ -92,6 +97,16 @@ export function processToCanvas(img, params, maxDim = 0) {
   const N = w * h;
   // Luma first; even lighting is a spatial pass on it (blur radius scales with
   // the image, so previews match the full-res bake).
+  let keep = null;
+  if (erase) {
+    const mc = document.createElement('canvas');
+    mc.width = w; mc.height = h;
+    const mctx = mc.getContext('2d');
+    erase(mctx, w, h);
+    const a = mctx.getImageData(0, 0, w, h).data;
+    keep = new Uint8Array(N);
+    for (let j = 0; j < N; j++) keep[j] = a[j * 4 + 3] < 128 ? 1 : 0;
+  }
   const gray = p.flatten ? flatten(toGray(px, w, h), w, h) : toGray(px, w, h);
   for (let j = 0; j < N; j++) {
     let v = gray[j];
@@ -114,6 +129,8 @@ export function processToCanvas(img, params, maxDim = 0) {
     else if (p.dither === 'ordered') _ordered(gray, w, h, cutoff);
     else                            { for (let j = 0; j < N; j++) gray[j] = gray[j] < cutoff ? 0 : 255; }
   }
+
+  if (keep) for (let j = 0; j < N; j++) if (!keep[j]) gray[j] = 255;   // erased → white
 
   // Despeckle only a plain 1-bit threshold — on dither/halftone the dots ARE
   // the image. Size is in source px, so scale it for downscaled previews.
@@ -199,9 +216,9 @@ export function loadGray(href, maxDim = 600) {
 }
 
 // ---- Convenience wrappers ----
-export function processEtchImage(href, params) {
-  return loadImage(href).then(img => processToDataURL(img, params, 0));
+export function processEtchImage(href, params, erase = null) {
+  return loadImage(href).then(img => processToDataURL(img, params, 0, erase));
 }
-export function processEtchPreview(href, params, maxDim = 320) {
-  return loadImage(href).then(img => processToDataURL(img, params, maxDim));
+export function processEtchPreview(href, params, maxDim = 320, erase = null) {
+  return loadImage(href).then(img => processToDataURL(img, params, maxDim, erase));
 }

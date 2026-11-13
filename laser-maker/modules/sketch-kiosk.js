@@ -11,8 +11,10 @@
 //           attrs.scan = { src, crop, ops } so it can be reopened (double-click
 //           an image, or "Edit in Sketch to Etch" in the inspector).
 //
-// Erase ops paint WHITE onto the source (before etch), so they survive later
-// slider changes. Ops are vectors in source px: small, and undo is a pop.
+// Erase ops are an OUTPUT mask in the etch pipeline (scanEraser): erased pixels
+// come out white and nothing else changes, so erasing never grows black and
+// survives later slider changes. href stays the un-erased crop.
+// Ops are vectors in source px: small, and undo is a pop.
 //
 // Must be imported FIRST in app.js: its capture-phase key listener has to run
 // before every other window key listener so the canvas never sees kiosk keys.
@@ -25,7 +27,7 @@ import { uid, PX_PER_INCH } from './utils.js';
 import { toast } from './toast.js';
 import { DEFAULT_ETCH, processToCanvas, loadImage } from './image-filters.js';
 import { mountEtchControls } from './etch-controls.js';
-import { toGray, detectLogo, autoParams, frameDiff, iou } from './scan-process.js';
+import { toGray, detectLogo, autoParams, frameDiff, iou, paintOp, scanEraser } from './scan-process.js';
 
 // ---- Calibration knobs (webcam noise / auto-exposure vary by laptop) ----
 const SRC_MAX = 1600;      // stored source photo, longest side px
@@ -62,7 +64,7 @@ let stage = 'closed';      // closed | camera | edit
 let editId = null;         // image being reopened (Done replaces it), else null
 let stream = null, raf = 0;
 let src = null, srcURL = null;   // un-erased photo canvas (≤ SRC_MAX) + its stored JPEG
-let work = null;                 // src with erase ops painted white
+let work = null;                 // display only: src with erase ops painted white
 let cur = null;                  // undoable: { crop, ops, etch }
 let hist = [], fut = [];
 let view = { s: 1, ox: 0, oy: 0 };   // src px → stage css px
@@ -96,36 +98,21 @@ function toCanvas(img, max) {
   x.drawImage(img, 0, 0, c.width, c.height);
   return c;
 }
-// The crop region of `work` (white beyond the photo), longest side ≤ max (0 = full res).
+// The crop region of the un-erased photo (white beyond it), longest side ≤ max (0 = full res).
 function regionCanvas(crop, max = 0) {
   const k = max ? Math.min(1, max / Math.max(crop.w, crop.h)) : 1;
   const c = newCanvas(crop.w * k, crop.h * k);
   const x = c.getContext('2d');
   x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
   x.setTransform(k, 0, 0, k, -crop.x * k, -crop.y * k);
-  x.drawImage(work, 0, 0);
+  x.drawImage(src, 0, 0);
   return c;
 }
 function grayOf(c) {
   return toGray(c.getContext('2d').getImageData(0, 0, c.width, c.height).data, c.width, c.height);
 }
 
-// ---- Erase ops ----
-function paintOp(x, op, from = 0) {
-  x.fillStyle = x.strokeStyle = '#fff';
-  if (op.t === 'lasso') {
-    x.beginPath();
-    op.pts.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py)));
-    x.closePath(); x.fill();
-    return;
-  }
-  x.lineWidth = op.r * 2; x.lineCap = x.lineJoin = 'round';
-  const pts = op.pts.slice(Math.max(0, from - 1));
-  x.beginPath(); x.arc(pts[0][0], pts[0][1], op.r, 0, Math.PI * 2); x.fill();
-  x.beginPath();
-  pts.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py)));
-  x.stroke();
-}
+// ---- Erase ops (display copy; the real erase is the pipeline mask) ----
 function rebuildWork() {
   work = newCanvas(src.width, src.height);
   const x = work.getContext('2d');
@@ -369,7 +356,7 @@ function schedulePreview(fast = false) {
   _pvRaf = requestAnimationFrame(() => {
     _pvRaf = 0;
     if (stage !== 'edit' || !cur) return;
-    preview = processToCanvas(regionCanvas(cur.crop, _pvFast ? PREVIEW_FAST : PREVIEW_MAX), cur.etch);
+    preview = processToCanvas(regionCanvas(cur.crop, _pvFast ? PREVIEW_FAST : PREVIEW_MAX), cur.etch, 0, scanEraser(cur));
     _pvFast = false;
     renderEdit();
   });
@@ -540,10 +527,10 @@ function done() {
   const etch = { ...cur.etch };
   srcURL ||= src.toDataURL('image/jpeg', 0.85);
   const attrs = {
-    href: full.toDataURL('image/jpeg', 0.9),
+    href: full.toDataURL('image/jpeg', 0.9),   // un-erased; ops apply as a mask
     naturalW: full.width, naturalH: full.height,
     etch,
-    etchHref: processToCanvas(full, etch).toDataURL('image/png'),
+    etchHref: processToCanvas(full, etch, 0, scanEraser(cur)).toDataURL('image/png'),
     _etchSig: JSON.stringify(etch),          // matches image-etch-panel's signature → no re-bake
     scan: { v: 1, src: srcURL, crop: { ...cur.crop }, ops: cur.ops },
   };

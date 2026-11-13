@@ -56,6 +56,38 @@ export function flatten(gray, w, h, r = Math.max(w, h) / 16) {
   return out;
 }
 
+// ---- Eraser ops (Sketch to Etch) ----
+// op: { t: 'erase', r, pts: [[x,y]…] } (round brush) | { t: 'lasso', pts } (filled
+// polygon), in scan-source px. Paints opaque white; `from` repaints only the
+// tail of a stroke while it is being drawn.
+export function paintOp(ctx, op, from = 0) {
+  ctx.fillStyle = ctx.strokeStyle = '#fff';
+  if (op.t === 'lasso') {
+    ctx.beginPath();
+    op.pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+    ctx.closePath(); ctx.fill();
+    return;
+  }
+  ctx.lineWidth = op.r * 2; ctx.lineCap = ctx.lineJoin = 'round';
+  const pts = op.pts.slice(Math.max(0, from - 1));
+  ctx.beginPath(); ctx.arc(pts[0][0], pts[0][1], op.r, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath();
+  pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+  ctx.stroke();
+}
+
+// Erase mask painter for the etch pipeline: maps a scan's ops (source px) onto
+// an output of w × h covering scan.crop. Null when there is nothing to erase.
+export function scanEraser(scan) {
+  if (!scan?.ops?.length) return null;
+  const { crop, ops } = scan;
+  return (ctx, w, h) => {
+    const sx = w / crop.w, sy = h / crop.h;
+    ctx.setTransform(sx, 0, 0, sy, -crop.x * sx, -crop.y * sy);
+    for (const op of ops) paintOp(ctx, op);
+  };
+}
+
 // Otsu's threshold. Returns the cut t (dark = v < t) plus the two class means,
 // so callers can tell a real ink/paper split (means far apart) from noise.
 export function otsu(gray) {

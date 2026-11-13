@@ -17,7 +17,7 @@ import { uid } from './utils.js';
 import { mulMat, applyMatrixToD } from './expand-svg.js';
 import { DEFAULT_ETCH, processEtchImage, processEtchPreview, loadImage, loadGray } from './image-filters.js';
 import { mountEtchControls } from './etch-controls.js';
-import { autoParams } from './scan-process.js';
+import { autoParams, scanEraser } from './scan-process.js';
 
 const $ = id => document.getElementById(id);
 const sig = p => JSON.stringify(p);
@@ -47,7 +47,7 @@ function livePreview(sh, params) {
   clearTimeout(_previewTimer);
   const token = ++_previewToken;
   _previewTimer = setTimeout(() => {
-    processEtchPreview(sh.attrs.href, params).then(url => {
+    processEtchPreview(sh.attrs.href, params, 320, scanEraser(sh.attrs.scan)).then(url => {
       if (token !== _previewToken) return;            // a newer drag superseded this
       const node = artboard.getShapeNode(sh.id);
       const im = node?.querySelector('image');
@@ -62,7 +62,7 @@ function bakeFull(id) {
   if (!sh || sh.type !== 'image' || !sh.attrs.etch) return;
   const params = { ...sh.attrs.etch };
   const s = sig(params);
-  processEtchImage(sh.attrs.href, params).then(url => {
+  processEtchImage(sh.attrs.href, params, scanEraser(sh.attrs.scan)).then(url => {
     store.patch(() => {
       const live = store.findShape(id);
       if (live && live.type === 'image') { live.attrs.etchHref = url; live.attrs._etchSig = s; }
