@@ -630,6 +630,15 @@
       <header class="kiosk-head">
         <h3 id="kiosk-title">Sketch to Etch</h3>
         <span class="kiosk-hint" id="kiosk-hint"></span>
+        <div class="kiosk-dev" title="Temporary dev toggles — UX decision pending">
+          <span class="kiosk-dev-title">Dev</span>
+          <label class="kiosk-check"><input type="checkbox" id="kiosk-dev-livebw"> Live B&amp;W</label>
+          <label class="kiosk-check"><input type="checkbox" id="kiosk-dev-flatten"> Shadow flattening</label>
+          <div class="kiosk-seg" role="group" aria-label="Capture mode">
+            <button class="btn ghost" data-kmode="hold">Hold still</button>
+            <button class="btn ghost" data-kmode="shoot">Shoot</button>
+          </div>
+        </div>
         <button class="btn ghost" id="kiosk-close" title="Close (Esc)" aria-label="Close">✕</button>
       </header>
       <div class="kiosk-body">
@@ -653,17 +662,8 @@
           <div class="kiosk-flash" id="kiosk-flash"></div>
           <p class="kiosk-msg" id="kiosk-msg" role="status" hidden></p>
         </div>
-        <aside class="kiosk-panel">
+        <aside class="kiosk-panel edit-only">
           <div class="edit-only" id="kiosk-etch"></div>
-          <div class="kiosk-dev">
-            <div class="kiosk-dev-title">Dev toggles</div>
-            <label class="kiosk-check"><input type="checkbox" id="kiosk-dev-livebw"> Live B&amp;W viewfinder</label>
-            <label class="kiosk-check"><input type="checkbox" id="kiosk-dev-flatten"> Shadow flattening</label>
-            <div class="kiosk-seg" role="group" aria-label="Capture mode">
-              <button class="btn ghost" data-kmode="hold">Hold still</button>
-              <button class="btn ghost" data-kmode="shoot">Shoot</button>
-            </div>
-          </div>
         </aside>
       </div>
       <footer class="kiosk-foot">

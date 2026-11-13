@@ -19,7 +19,7 @@ student can reopen the scan to re-crop or re-erase it.
 | D3 | Capture | Click or Space starts a 3-2-1 countdown with sound effects, then a shutter sound, a white flash and a freeze frame. |
 | D4 | Crop | An auto-detected crop box with handles to resize it. Dragging the image pans it under the box; scroll or pinch zooms. |
 | D5 | Reopen | **Re-openable.** The shape stores the un-cropped source, the crop rect and the erase ops. The kiosk opens again from the inspector or by double-clicking the image. |
-| D6 | Extras | **Live B&W viewfinder** and **Shadow flattening**, both shown as visible toggles in the kiosk, **default ON**. ⚠️ The user will decide the final UX later — raise this with them. |
+| D6 | Extras | **Live B&W viewfinder** and **Shadow flattening**, both shown as visible toggles in the kiosk **header** (moved there so the camera view fills the full width; the right panel only appears in the edit stage), **default ON**. ⚠️ The user will decide the final UX later — raise this with them. |
 | D7 | Size | Fixed default of **3 in wide** (aspect kept). The student resizes on the canvas with the normal tools. |
 | D8 | Toolkit | Crop/Pan, Eraser (with brush size), **Lasso erase**, **Kiosk undo/redo**, **Despeckle** slider. |
 | D9 | Any image | The kiosk's edit stage also works on ordinary images: an **Upload photo** button in the kiosk (a fallback when there is no camera or permission is denied, and handy as dev fixtures) and **Edit scan** on any raster image. |

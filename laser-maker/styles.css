@@ -1818,6 +1818,7 @@ input:invalid { color: var(--accent); }
   box-shadow: 0 24px 80px -20px rgba(0,0,0,.45);
   display: grid;
   grid-template-rows: auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr);   /* header content must never widen the dialog */
   overflow: hidden;
   transition: transform 0.22s cubic-bezier(0.34, 1.4, 0.64, 1), opacity 0.22s ease;
 }
@@ -1833,10 +1834,10 @@ input:invalid { color: var(--accent); }
   border-bottom: 1px solid var(--rule);
 }
 .kiosk-head h3 { margin: 0; font-size: 15px; font-weight: 600; white-space: nowrap; }
-.kiosk-hint { flex: 1; font-size: 12.5px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kiosk-hint { flex: 1; min-width: 0; font-size: 12.5px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .kiosk-body { display: grid; grid-template-columns: auto 1fr var(--inspector-w); min-height: 0; }
-.kiosk[data-stage="camera"] .kiosk-body { grid-template-columns: 1fr var(--inspector-w); }
+.kiosk[data-stage="camera"] .kiosk-body { grid-template-columns: 1fr; }   /* camera fills the width */
 
 .kiosk-tools {
   width: var(--tools-w);
@@ -1889,15 +1890,15 @@ input:invalid { color: var(--accent); }
   padding: 14px; overflow-y: auto;
   display: flex; flex-direction: column; gap: 14px;
 }
-.kiosk-dev {
-  margin-top: auto;
-  padding: 10px; border: 1px dashed var(--rule-2); border-radius: var(--r-sm);
-  display: flex; flex-direction: column; gap: 8px; font-size: 12.5px;
+.kiosk-dev {                               /* temporary dev toggles, in the header */
+  flex-shrink: 0;
+  padding: 3px 4px 3px 10px; border: 1px dashed var(--rule-2); border-radius: var(--r-pill);
+  display: flex; align-items: center; gap: 12px; font-size: 12px; white-space: nowrap;
 }
 .kiosk-dev-title { font: 600 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
 .kiosk-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-.kiosk-seg { display: flex; gap: 4px; }
-.kiosk-seg .btn { flex: 1; }
+.kiosk-seg { display: flex; gap: 2px; }
+.kiosk-seg .btn { height: 26px; border-radius: var(--r-pill); }
 .kiosk-seg .btn.active { background: var(--blue-soft); color: var(--blue); }
 
 .kiosk-foot {
