@@ -27,7 +27,7 @@ import { uid, PX_PER_INCH } from './utils.js';
 import { toast } from './toast.js';
 import { DEFAULT_ETCH, processToCanvas, loadImage } from './image-filters.js';
 import { mountEtchControls } from './etch-controls.js';
-import { toGray, detectLogo, autoParams, frameDiff, iou, paintOp, scanEraser } from './scan-process.js';
+import { toGray, detectLogo, autoParams, frameDiff, iou, paintOp, scanEraser, boxBlur } from './scan-process.js';
 
 // ---- Calibration knobs (webcam noise / auto-exposure vary by laptop) ----
 const SRC_MAX = 1600;      // stored source photo, longest side px
@@ -36,8 +36,10 @@ const STILL_DIFF = 0.02;   // mean frame difference under this = not moving
 const STILL_IOU = 0.9;     // logo box overlap frame to frame
 const STILL_MS = 1000;     // stillness needed before the auto countdown
 const MOVE_DIFF = 0.04;    // motion that cancels a Hold-still countdown / re-arms
-const PREVIEW_MAX = 900;   // edit preview resolution (idle)
-const PREVIEW_FAST = 480;  // …while erasing
+const LIVE_RENDER_MAX = 1280;  // live B&W view render width (device px)
+const PREVIEW_CAP = 2000;  // edit preview: crop's on-screen device px, capped
+const OUT_MIN = 1200;      // output longest side: small crops are upscaled (≤4×)
+                           // BEFORE the 1-bit cut → smooth edges, ~400 DPI at 3 in
 const PLACE_W_IN = 3;      // new scans land this wide on the canvas
 const COUNT_FROM = 3;
 
@@ -49,7 +51,7 @@ const K = {
   undo: $('kiosk-undo'), redo: $('kiosk-redo'), brush: $('kiosk-brush'),
   shutter: $('kiosk-shutter'), upload: $('kiosk-upload-input'), retake: $('kiosk-retake'),
   cancel: $('kiosk-cancel'), close: $('kiosk-close'), done: $('kiosk-done'),
-  liveBW: $('kiosk-dev-livebw'), flatten: $('kiosk-dev-flatten'),
+  liveBW: $('kiosk-dev-livebw'), flatten: $('kiosk-dev-flatten'), res: $('kiosk-dev-res'),
 };
 const ctx = K.canvas.getContext('2d');
 
@@ -98,11 +100,13 @@ function toCanvas(img, max) {
   x.drawImage(img, 0, 0, c.width, c.height);
   return c;
 }
-// The crop region of the un-erased photo (white beyond it), longest side ≤ max (0 = full res).
+// The crop region of the un-erased photo (white beyond it), longest side = max
+// (0 = source res). Upscaling is smooth, so a later 1-bit cut gets clean curves.
 function regionCanvas(crop, max = 0) {
-  const k = max ? Math.min(1, max / Math.max(crop.w, crop.h)) : 1;
+  const k = max ? Math.min(4, max / Math.max(crop.w, crop.h)) : 1;
   const c = newCanvas(crop.w * k, crop.h * k);
   const x = c.getContext('2d');
+  x.imageSmoothingQuality = 'high';
   x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
   x.setTransform(k, 0, 0, k, -crop.x * k, -crop.y * k);
   x.drawImage(src, 0, 0);
@@ -145,9 +149,11 @@ function detectCrop(c) {
   const k = c.width / small.width;
   return { x: Math.round(box.x * k), y: Math.round(box.y * k), w: Math.round(box.w * k), h: Math.round(box.h * k) };
 }
+// Output (href) longest side for a crop.
+const outLongest = crop => Math.min(4, Math.max(1, OUT_MIN / Math.max(crop.w, crop.h))) * Math.max(crop.w, crop.h);
 function autoFor(crop) {
   const r = regionCanvas(crop, 600);
-  return { ...DEFAULT_ETCH, ...autoParams(grayOf(r), r.width, r.height, Math.max(crop.w, crop.h), { flat: dev.flatten }) };
+  return { ...DEFAULT_ETCH, ...autoParams(grayOf(r), r.width, r.height, outLongest(crop), { flat: dev.flatten }) };
 }
 
 // ---- Open / close ----
@@ -215,6 +221,7 @@ async function startCamera() {
   stream = s;
   K.video.srcObject = s;
   try { await K.video.play(); } catch (_) { /* autoplay muted — fine */ }
+  K.res.textContent = `${K.video.videoWidth}×${K.video.videoHeight}`;   // what the webcam really delivers
   showMsg('');
   armed = true; stillMs = 0; prevGray = null;
   raf = requestAnimationFrame(liveLoop);
@@ -261,10 +268,8 @@ function liveLoop(t) {
   clearStage();
   const k = Math.min(W / lw, H / lh), dw = lw * k, dh = lh * k, dx = (W - dw) / 2, dy = (H - dh) / 2;
   if (dev.liveBW) {
-    const cut = det.level * 2.55, px = id.data, wk = det.work;
-    for (let i = 0, j = 0; j < wk.length; i += 4, j++) px[i] = px[i + 1] = px[i + 2] = wk[j] < cut ? 0 : 255;
-    liveCtx.putImageData(id, 0, 0);
-    ctx.drawImage(live, dx, dy, dw, dh);
+    renderLiveBW(v, gray, lw, lh, det.level * 2.55);
+    ctx.drawImage(hi, dx, dy, dw, dh);
   } else {
     ctx.drawImage(v, dx, dy, dw, dh);
   }
@@ -284,6 +289,36 @@ function liveLoop(t) {
       ctx.fillText('Hold still…', cx, cy + r + 22);
     }
   }
+}
+
+// Live B&W at display resolution. Detection stays at LIVE_W (cheap); here the
+// cut runs on the full camera frame, with the even-light background blurred at
+// low res and upsampled by the GPU (drawImage) — drawing the 480 px B&W
+// stretched across the stage looked pixelated.
+const hi = newCanvas(1, 1), hiCtx = hi.getContext('2d', { willReadFrequently: true });
+const bgLo = newCanvas(1, 1), bgLoCtx = bgLo.getContext('2d');
+const bgHi = newCanvas(1, 1), bgHiCtx = bgHi.getContext('2d', { willReadFrequently: true });
+function renderLiveBW(v, gray, lw, lh, cut) {
+  const hw = Math.min(LIVE_RENDER_MAX, v.videoWidth), hh = Math.round(hw * v.videoHeight / v.videoWidth);
+  if (hi.width !== hw || hi.height !== hh) { hi.width = bgHi.width = hw; hi.height = bgHi.height = hh; }
+  hiCtx.drawImage(v, 0, 0, hw, hh);
+  const img = hiCtx.getImageData(0, 0, hw, hh), px = img.data;
+  let bg = null;
+  if (dev.flatten) {
+    const b = boxBlur(gray, lw, lh, Math.max(lw, lh) / 16);
+    if (bgLo.width !== lw || bgLo.height !== lh) { bgLo.width = lw; bgLo.height = lh; }
+    const bd = bgLoCtx.createImageData(lw, lh);
+    for (let i = 0, j = 0; j < b.length; i += 4, j++) { bd.data[i] = b[j]; bd.data[i + 3] = 255; }
+    bgLoCtx.putImageData(bd, 0, 0);
+    bgHiCtx.drawImage(bgLo, 0, 0, hw, hh);
+    bg = bgHiCtx.getImageData(0, 0, hw, hh).data;
+  }
+  for (let i = 0; i < px.length; i += 4) {
+    let g = px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114;
+    if (bg) g = (g / Math.max(1, bg[i])) * 255;
+    px[i] = px[i + 1] = px[i + 2] = g < cut ? 0 : 255;
+  }
+  hiCtx.putImageData(img, 0, 0);
 }
 
 // ---- Countdown, sound, capture ----
@@ -356,7 +391,13 @@ function schedulePreview(fast = false) {
   _pvRaf = requestAnimationFrame(() => {
     _pvRaf = 0;
     if (stage !== 'edit' || !cur) return;
-    preview = processToCanvas(regionCanvas(cur.crop, _pvFast ? PREVIEW_FAST : PREVIEW_MAX), cur.etch, 0, scanEraser(cur));
+    // Process at the crop's on-screen device px so the 1-bit preview is crisp.
+    // Despeckle is in output px → rescale it to this preview's size.
+    const r = cropScreen();
+    const size = Math.min(PREVIEW_CAP, Math.max(r.w, r.h) * dpr) * (_pvFast ? 0.5 : 1);
+    const region = regionCanvas(cur.crop, size);
+    const etch = { ...cur.etch, despeckle: cur.etch.despeckle * (Math.max(region.width, region.height) / outLongest(cur.crop)) };
+    preview = processToCanvas(region, etch, 0, scanEraser(cur));
     _pvFast = false;
     renderEdit();
   });
@@ -518,12 +559,15 @@ K.canvas.addEventListener('wheel', e => {
   view.oy = p.y - (p.y - view.oy) * (s / view.s);
   view.s = s;
   renderEdit();
+  clearTimeout(_zoomTimer);
+  _zoomTimer = setTimeout(() => schedulePreview(), 150);   // re-render crisp at the new zoom
 }, { passive: false });
+let _zoomTimer = 0;
 
 // ---- Done ----
 function done() {
   if (!cur) return;
-  const full = regionCanvas(cur.crop, 0);
+  const full = regionCanvas(cur.crop, outLongest(cur.crop));
   const etch = { ...cur.etch };
   srcURL ||= src.toDataURL('image/jpeg', 0.85);
   const attrs = {
@@ -595,7 +639,7 @@ function resize() {
   dpr = window.devicePixelRatio || 1;
   W = K.stage.clientWidth; H = K.stage.clientHeight;
   K.canvas.width = Math.round(W * dpr); K.canvas.height = Math.round(H * dpr);
-  if (stage === 'edit') fit();
+  if (stage === 'edit') { fit(); schedulePreview(); }
 }
 new ResizeObserver(() => { if (!K.backdrop.hidden) resize(); }).observe(K.stage);
 
