@@ -1,0 +1,144 @@
+# Sketch to Etch — Plan (v1, interview in progress)
+
+Branch: `sketch-to-etch` (off `upstream/main`). Status: **planning — no code yet.**
+
+## Goal
+
+A student draws a logo in ink on paper, holds it up to the laptop webcam, and snaps a photo
+in a Photo Booth–style kiosk. The kiosk finds the logo, crops to it, turns it black and white,
+and tunes it for etching. The student fixes small marks, then hits **Done**. The result lands on
+the canvas as an **Etch** image. Its etch settings stay editable in the inspector, and the
+student can reopen the scan to re-crop or re-erase it.
+
+## Decisions so far
+
+| # | Topic | Decision |
+|---|-------|----------|
+| D1 | Camera | Built-in laptop webcam; the student holds the paper up to the screen. The preview is mirrored (Photo Booth); the capture is **always un-mirrored**. |
+| D2 | Entry | **Sketch to Etch** button in the topbar (next to Import Image). It opens a floating kiosk modal. |
+| D3 | Capture | Click or Space starts a 3-2-1 countdown with sound effects, then a shutter sound, a white flash and a freeze frame. |
+| D4 | Crop | An auto-detected crop box with handles to resize it. Dragging the image pans it under the box; scroll or pinch zooms. |
+| D5 | Reopen | **Re-openable.** The shape stores the un-cropped source, the crop rect and the erase ops. The kiosk opens again from the inspector or by double-clicking the image. |
+| D6 | Extras | **Live B&W viewfinder** and **Shadow flattening**, both shown as visible toggles in the kiosk, **default ON**. ⚠️ The user will decide the final UX later — raise this with them. |
+| D7 | Size | Fixed default of **3 in wide** (aspect kept). The student resizes on the canvas with the normal tools. |
+| D8 | Toolkit | Crop/Pan, Eraser (with brush size), **Lasso erase**, **Kiosk undo/redo**, **Despeckle** slider. |
+| D9 | Any image | The kiosk's edit stage also works on ordinary images: an **Upload photo** button in the kiosk (a fallback when there is no camera or permission is denied, and handy as dev fixtures) and **Edit scan** on any raster image. |
+| D10 | Etch controls | The kiosk shows the **same controls as the Raster Etch panel**, for now. ⚠️ They may later shrink to a basic set plus an **Advanced** caret, so both UIs must render from one shared control list (see P0). |
+| D11 | Keystone | **Deferred.** Documented below and not built. |
+
+## Architecture
+
+Fits the existing raster-etch model. `attrs.href` holds the source pixels, `attrs.etch` holds the
+params, and the existing watcher in `image-etch-panel.js` bakes `attrs.etchHref`. Done only has
+to produce an `image` shape. Nothing new is needed on the canvas side.
+
+### Shape data
+
+```js
+{ type: 'image', processType: 'etch',
+  attrs: {
+    x, y, w, h, naturalW, naturalH,
+    href,            // rendered source: flatten → crop → erase ops  (JPEG data URL)
+    etch: { ...DEFAULT_ETCH, threshold: true, level: <auto>, despeckle: <n> },
+    scan: {          // present ⇒ re-openable; ignored by render + export
+      v: 1,
+      src,           // un-mirrored capture, longest side ≤ 1600 px, JPEG q≈0.85
+      flatten: true, // shadow flattening applied before crop
+      crop: { x, y, w, h },                       // src px
+      ops:  [{ t: 'erase'|'lasso', pts: [[x,y]…], r }],  // src px, painted white
+    },
+  } }
+```
+
+- Erasing paints white onto the **source** before etch, so erasures survive later slider tweaks.
+- Ops are vectors in source pixels: small, independent of resolution, and undo is `ops.pop()`.
+- `scan` is **not exported**, because export writes only `etchHref`. Re-importing the SVG keeps the pixels but loses reopen. That is accepted.
+
+### Pipeline
+
+```
+capture (un-mirrored) ─► src
+src ─► [flatten?] ─► crop ─► ops (white) ─► href            (scan-process.js, kiosk)
+href ─► existing etch pipeline (+ despeckle) ─► etchHref    (image-filters.js, kiosk preview + canvas)
+```
+
+### Files
+
+| File | Change |
+|------|--------|
+| `modules/scan-process.js` | **New.** Pure pixel functions: `flatten`, `otsu`, `detectLogo`, `renderSource(src, scan)`, `despeckle`. They take and return plain typed arrays, so they can be tested without a DOM. |
+| `modules/sketch-kiosk.js` | **New.** The modal: a state machine (`camera → countdown → edit`), the camera, the tools, kiosk history, and Done/replace. |
+| `modules/etch-controls.js` | **New.** `ETCH_CONTROLS` schema plus `renderEtchControls(container, {onInput, onChange})`, shared by the inspector and the kiosk (D10). Each entry carries an `advanced` flag, so a later cut is a one-flag edit. |
+| `modules/image-filters.js` | Add a `despeckle` param (0 = off) after the binarizer. |
+| `modules/image-etch-panel.js` | Render from the shared schema. Add an **Edit scan** button that opens the kiosk for the selected image. |
+| `modules/canvas-cache.js` | Show a one-time toast when autosave hits the quota. Today it fails silently (`:43`), and scans make that limit easier to hit. |
+| `laser-maker.html` / `styles.css` | Topbar button, kiosk markup and kiosk styles. |
+
+## Algorithms (`scan-process.js`)
+
+**Shadow flattening.** `bg = boxBlur³(gray, r ≈ width/16)`, then `out = clamp(gray / bg × 255)`.
+Three box-blur passes approximate a Gaussian in O(n). This removes head and hand shadows and
+uneven lamp light, which global contrast and gamma cannot fix.
+
+**Auto-detect (`detectLogo`).** Runs on a copy downscaled to about 400 px:
+1. Flatten (if on), then pick the Otsu threshold and binarize.
+2. Find connected components of dark pixels.
+3. **Drop components that touch the image border.** In a held-up shot those are the room behind the paper, the paper edges and fingers.
+4. Merge the remaining components into a cluster around the largest one (gap ≤ ~5% of width). The crop is the cluster's bbox plus 6% padding.
+5. Suggested params: `threshold: true`, `level = otsu%` (the Otsu cut is computed on the same flattened pixels that become `href`, so it carries over exactly), contrast and gamma neutral, and `despeckle` derived from median stroke thickness.
+- `ponytail:` ceiling. If the logo touches the frame edge, step 3 drops it. The live viewfinder's detect box and a framing guide reduce this. Upgrade path: detect the paper region (largest bright quad) and drop only components outside it.
+
+**Despeckle.** After binarizing, run a connected-components pass and flip dark islands smaller than N px² to white.
+
+## Kiosk UX
+
+```
+┌──────────────────────────── Sketch to Etch ───────────────────────── [✕] ┐
+│ ┌──┐ ┌───────────────────────────────────────────┐ ┌──────────────────┐ │
+│ │⬚ │ │                                           │ │ Auto-tune  ↻     │ │
+│ │✎ │ │   camera: mirrored live view (B&W if on)  │ │ Despeckle  ──●── │ │
+│ │◌ │ │   + dashed detect box                     │ │ Brightness ──●── │ │
+│ │  │ │   edit:   photo + crop box, dimmed outside│ │ Contrast   ──●── │ │
+│ │↶ │ │                                           │ │ … (shared etch   │ │
+│ │↷ │ │                                           │ │    controls)     │ │
+│ └──┘ └───────────────────────────────────────────┘ │ ☑ Live B&W view  │ │
+│        [Upload photo]   ( ◉ Snap / Space )         │ ☑ Shadow flatten │ │
+│        [Retake]                       [Cancel] [Done] └──────────────────┘ │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Camera stage.** `getUserMedia({video:{width:{ideal:1920}}})`, with the video mirrored through CSS. Live B&W (when on) draws the video at about 320 px each `requestAnimationFrame`, applies flatten and Otsu, and shows the detect box at about 5 fps. Clear messages for permission denied or no camera, each pointing to Upload photo.
+- **Countdown.** Big numerals. WebAudio plays a beep on 3, 2 and 1 and a noise-burst shutter, so there are no audio assets. Then a white flash. Space during the countdown cancels it.
+- **Edit stage.** Live etch preview at low resolution while dragging and full resolution on release (the same pattern as `image-etch-panel.js`). Tools use Illustrator keys where one exists: **V** crop/pan, **⇧E** eraser, **Q** lasso, **[ ]** brush size, **⌘Z / ⇧⌘Z** kiosk history. Kiosk history is separate from canvas undo, and the kiosk swallows keys so they do not reach the canvas tools.
+- **Done.**
+  - **New scan:** commit an `image` shape centered in the visible artboard area, 3 in wide (D7), process `etch`, then select it. Label: `'sketch-to-etch'`.
+  - **Reopened scan:** replace `href`, `etch`, `scan` and `naturalW/H` in place. Keep the center and width; height follows the new aspect.
+- Close the camera tracks whenever the kiosk closes.
+
+## Phases
+
+Each phase is shippable on its own and gets one commit.
+
+- **P0 — Shared etch controls.** Add `etch-controls.js` and move the inspector onto it (no visual change). Add the `despeckle` param and slider. Verify that inspector behavior is unchanged.
+- **P1 — `scan-process.js`** plus a runnable self-check (`node laser-maker/tools/scan-check.mjs`). The check uses a synthetic image (an ink square on a gradient with a dark border band) and asserts the bbox, that flatten evens out the gradient, and that despeckle removes a 2 px dot.
+- **P2 — Kiosk shell.** Topbar button, modal, camera, mirrored preview, countdown with sound and flash, capture, Upload photo, error states, the Live B&W toggle.
+- **P3 — Edit stage.** Crop box and pan/zoom, eraser, lasso, kiosk undo/redo, shared etch controls, Auto-tune, the flatten toggle.
+- **P4 — Done and reopen.** Place or replace the shape, **Edit scan** button, double-click on an image, the autosave-quota toast.
+- **P5 — Docs and test.** Update `CLAUDE.md` and `docs/raster-image.md`. Run an end-to-end Playwright pass with Chromium `--use-fake-device-for-media-stream --use-file-for-fake-video-capture=<sketch>.y4m` to drive a real capture.
+
+## Deferred / ideas backlog
+
+- **Keystone fix (D11).** Detect the four paper corners (or let the student drag them) and unwarp with a 3×3 homography and inverse-mapped bilinear sampling, done in `scan-process.js` before crop. It would be stored as `scan.quad` and needs no library. Worth building if hand-held shots come out visibly tilted.
+- **Auto cut outline.** On Done, optionally add a blue Main Cut outline offset around the logo (trace, then the existing Offset Path) to get an instant keychain, sticker or coaster. Not chosen for v1.
+- **Etch controls cut** to a basic set plus an Advanced caret (D10). The P0 schema makes this a one-flag change.
+- **Paper-region detection** to replace the "drop border-touching components" heuristic.
+- **Auto-capture when steady:** start the countdown once the detect box holds still for about 1 s.
+
+## Open questions (next interview round)
+
+1. **Mirrored preview.** Photo Booth mirrors the preview, but a held-up drawing then reads backwards on screen while the student frames it. Mirror, don't mirror, or a toggle?
+2. **Straighten.** Add a small rotate slider (±15°) in the edit stage for tilted paper? This is a cheap stand-in for keystone.
+3. **Multiple drawings on one page.** Crop to the largest cluster (current plan), to all the ink, or let the student tap one?
+4. **Despeckle in the inspector.** It becomes an etch param, so it appears in the Raster Etch panel too. OK?
+5. **Countdown.** Is 3 s right? Should the sounds be a Photo Booth–like beep and shutter, or something more playful?
+6. ⚠️ **Dev toggles (D6).** Pending the user's decision on the final UX.
