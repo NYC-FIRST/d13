@@ -1,0 +1,72 @@
+// Self-check for modules/scan-process.js — run: node laser-maker/tools/scan-check.mjs
+import assert from 'node:assert/strict';
+import { flatten, otsu, detectLogo, despeckle, autoParams, frameDiff, iou } from '../modules/scan-process.js';
+
+// Synthetic held-up shot: paper lit from the right (gradient 120 → 230), an
+// ink square outline, a dark room band on the left edge, one 1px dust speck.
+const W = 200, H = 150;
+const img = new Float32Array(W * H);
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  let v = 120 + (110 * x) / W;
+  if (x < 10) v = 30;                                                    // room
+  const inSq = x >= 60 && x < 120 && y >= 40 && y < 100;
+  const inHole = x >= 64 && x < 116 && y >= 44 && y < 96;
+  if (inSq && !inHole) v = 20;                                           // ink
+  img[y * W + x] = v;
+}
+img[20 * W + 170] = 20;                                                  // dust
+
+// Flatten evens out the lighting gradient on bare paper.
+const f = flatten(img, W, H);
+assert.ok(img[130 * W + 190] - img[130 * W + 30] > 80, 'raw has a gradient');
+assert.ok(Math.abs(f[130 * W + 190] - f[130 * W + 30]) < 15, 'flatten removes it');
+
+// Detect: box hugs the square, ignores the room band and the dust.
+const { box, level } = detectLogo(img, W, H);
+assert.ok(box, 'found the logo');
+assert.ok(box.x > 40 && box.x <= 60, `left edge ${box.x}`);
+assert.ok(box.x + box.w >= 120 && box.x + box.w < 140, `right edge ${box.x + box.w}`);
+assert.ok(box.y > 25 && box.y <= 40 && box.y + box.h >= 100 && box.y + box.h < 115, 'vertical');
+assert.ok(level > 10 && level < 90, `level ${level}`);
+
+// Paper fully inside the frame on a dark room: flattening leaves a dark ring
+// around the paper edge that must not swallow the crop.
+const room = new Float32Array(W * H);
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  const onPaper = x >= 30 && x < 170 && y >= 20 && y < 130;
+  room[y * W + x] = onPaper ? 220 : 40;
+  if (x >= 80 && x < 110 && y >= 60 && y < 90) room[y * W + x] = 20;   // solid ink blob
+}
+const r = detectLogo(room, W, H).box;
+assert.ok(r && r.x >= 70 && r.x + r.w <= 120 && r.y >= 50 && r.y + r.h <= 100, `ring case ${JSON.stringify(r)}`);
+
+// Blank page → no box.
+assert.equal(detectLogo(new Float32Array(W * H).fill(200), W, H).box, null, 'blank page');
+
+// autoParams: even lighting + 1-bit, with the cut between ink and flattened
+// paper on BOTH the shadowed and the lit side.
+const p = autoParams(img, W, H, 1000);
+assert.equal(p.threshold, true);
+assert.equal(p.flatten, true);
+const cut = p.level * 2.55;
+assert.ok(f[75 * W + 62] < cut && f[130 * W + 30] > cut && f[130 * W + 190] > cut, `auto level ${p.level}`);
+assert.equal(p.despeckle, 4);
+assert.ok(otsu(img).t > 20);
+
+// Despeckle: 2x2 dot gone, 10x10 block kept.
+const b = new Float32Array(50 * 50).fill(255);
+for (const [x, y] of [[5, 5], [6, 5], [5, 6], [6, 6]]) b[y * 50 + x] = 0;
+for (let y = 20; y < 30; y++) for (let x = 20; x < 30; x++) b[y * 50 + x] = 0;
+despeckle(b, 50, 50, 9);
+assert.equal(b[5 * 50 + 5], 255, 'speck removed');
+assert.equal(b[25 * 50 + 25], 0, 'block kept');
+
+// Steadiness helpers.
+const shifted = new Float32Array(W * H);
+for (let i = 0; i < img.length; i++) shifted[i] = img[(i + 7) % img.length];
+assert.equal(frameDiff(img, img), 0);
+assert.ok(frameDiff(img, shifted) > 0.02, 'motion detected');
+assert.equal(iou({ x: 0, y: 0, w: 10, h: 10 }, { x: 0, y: 0, w: 10, h: 10 }), 1);
+assert.equal(iou({ x: 0, y: 0, w: 10, h: 10 }, null), 0);
+
+console.log('scan-process: all checks pass');
