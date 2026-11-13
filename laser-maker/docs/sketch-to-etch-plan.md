@@ -19,6 +19,7 @@ student can reopen the scan to re-crop or re-erase it.
 | D3 | Capture | Click or Space starts a 3-2-1 countdown with sound effects, then a shutter sound, a white flash and a freeze frame. |
 | D4 | Crop | An auto-detected crop box with handles to resize it. Dragging the image pans it under the box; scroll or pinch zooms. |
 | D5 | Reopen | **Re-openable.** The shape stores the un-cropped source, the crop rect and the erase ops. The kiosk opens again from the inspector or by double-clicking the image. |
+| D5b | Bake crop | **Changed after testing:** Done bakes the crop. Only the cropped result is stored, never the full photo, so autosave holds just the result (about 300 KB per scan). Reopen still allows re-erasing, retuning and shrinking the crop, but not recovering cut-off parts of the photo. Capture is full native resolution. |
 | D6 | Extras | **Live B&W viewfinder** and **Shadow flattening**, both shown as visible toggles in the kiosk **header** (moved there so the camera view fills the full width; the right panel only appears in the edit stage), **default ON**. ⚠️ The user will decide the final UX later — raise this with them. |
 | D7 | Size | Fixed default of **3 in wide** (aspect kept). The student resizes on the canvas with the normal tools. |
 | D8 | Toolkit | Crop/Pan, Eraser (with brush size), **Lasso erase**, **Kiosk undo/redo**, **Despeckle** slider. |

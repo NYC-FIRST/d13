@@ -7,9 +7,10 @@
 //           click / Space always works.
 //   edit    auto crop box (handles resize, drag photo to move it under the box),
 //           eraser, lasso erase, kiosk undo/redo, shared etch controls.
-//   Done    image shape: href = cropped + erased source, attrs.etch = params,
-//           attrs.scan = { src, crop, ops } so it can be reopened (double-click
-//           an image, or "Edit in Sketch to Etch" in the inspector).
+//   Done    image shape: href = the CROPPED photo only (crop baked in; the
+//           full photo is never stored), attrs.etch = params, attrs.scan =
+//           { crop, ops } in href px so it can be reopened to re-erase/retune
+//           (double-click an image, or "Edit in Sketch to Etch").
 //
 // Erase ops are an OUTPUT mask in the etch pipeline (scanEraser): erased pixels
 // come out white and nothing else changes, so erasing never grows black and
@@ -30,13 +31,11 @@ import { mountEtchControls } from './etch-controls.js';
 import { toGray, detectLogo, autoParams, frameDiff, iou, paintOp, scanEraser, boxBlur } from './scan-process.js';
 
 // ---- Calibration knobs (webcam noise / auto-exposure vary by laptop) ----
-const SRC_MAX = 1600;      // stored source photo, longest side px
 const LIVE_W = 480;        // live analysis width
 const STILL_DIFF = 0.02;   // mean frame difference under this = not moving
 const STILL_IOU = 0.9;     // logo box overlap frame to frame
 const STILL_MS = 1000;     // stillness needed before the auto countdown
 const MOVE_DIFF = 0.04;    // motion that cancels a Hold-still countdown / re-arms
-const LIVE_RENDER_MAX = 1280;  // live B&W view render width (device px)
 const PREVIEW_CAP = 2000;  // edit preview: crop's on-screen device px, capped
 const OUT_MIN = 1200;      // output longest side: small crops are upscaled (≤4×)
                            // BEFORE the 1-bit cut → smooth edges, ~400 DPI at 3 in
@@ -65,7 +64,7 @@ const saveDev = () => { try { localStorage.setItem(DEV_KEY, JSON.stringify(dev))
 let stage = 'closed';      // closed | camera | edit
 let editId = null;         // image being reopened (Done replaces it), else null
 let stream = null, raf = 0;
-let src = null, srcURL = null;   // un-erased photo canvas (≤ SRC_MAX) + its stored JPEG
+let src = null;                  // un-erased photo canvas, camera/upload native resolution
 let work = null;                 // display only: src with erase ops painted white
 let cur = null;                  // undoable: { crop, ops, etch }
 let hist = [], fut = [];
@@ -149,8 +148,10 @@ function detectCrop(c) {
   const k = c.width / small.width;
   return { x: Math.round(box.x * k), y: Math.round(box.y * k), w: Math.round(box.w * k), h: Math.round(box.h * k) };
 }
-// Output (href) longest side for a crop.
-const outLongest = crop => Math.min(4, Math.max(1, OUT_MIN / Math.max(crop.w, crop.h))) * Math.max(crop.w, crop.h);
+// Output (href) longest side for a crop. A reopened scan is already baked at
+// output resolution — never upscale it again (each reopen would resample).
+let baked = false;
+const outLongest = crop => (baked ? 1 : Math.min(4, Math.max(1, OUT_MIN / Math.max(crop.w, crop.h)))) * Math.max(crop.w, crop.h);
 function autoFor(crop) {
   const r = regionCanvas(crop, 600);
   return { ...DEFAULT_ETCH, ...autoParams(grayOf(r), r.width, r.height, outLongest(crop), { flat: dev.flatten }) };
@@ -172,7 +173,7 @@ function closeKiosk() {
   stopCamera();
   K.backdrop.hidden = true;
   stage = 'closed';
-  editId = null; src = work = preview = cur = srcURL = null; drag = null;
+  editId = null; src = work = preview = cur = null; drag = null;
 }
 
 function loadShape(sh) {
@@ -182,9 +183,9 @@ function loadShape(sh) {
   loadImage(scan?.src || sh.attrs.href).then(img => {
     if (stage !== 'edit') return;
     showMsg('');
-    srcURL = scan?.src || null;
     const etch = sh.attrs.etch ? { ...DEFAULT_ETCH, ...sh.attrs.etch } : null;
-    const c = toCanvas(img, SRC_MAX);
+    const c = toCanvas(img, Infinity);
+    baked = !!scan && !scan.src;   // v2 scan: href IS the baked crop
     enterEdit(c, scan ? { crop: scan.crop, ops: scan.ops, etch } : { crop: { x: 0, y: 0, w: c.width, h: c.height }, etch });
   }).catch(() => showMsg('Could not load that image.'));
 }
@@ -210,7 +211,8 @@ async function startCamera() {
   if (!navigator.mediaDevices?.getUserMedia) { showMsg('No camera access here. Use Upload photo.'); return; }
   let s;
   try {
-    s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    // Ask high; the browser picks the camera's best mode at or under this.
+    s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 4096 }, height: { ideal: 2160 } }, audio: false });
   } catch (e) {
     showMsg(e.name === 'NotAllowedError' ? 'The camera is blocked. Allow it in the address bar, or use Upload photo.'
       : e.name === 'NotFoundError' ? 'No camera found. Use Upload photo.'
@@ -268,7 +270,7 @@ function liveLoop(t) {
   clearStage();
   const k = Math.min(W / lw, H / lh), dw = lw * k, dh = lh * k, dx = (W - dw) / 2, dy = (H - dh) / 2;
   if (dev.liveBW) {
-    renderLiveBW(v, gray, lw, lh, det.level * 2.55);
+    renderLiveBW(v, gray, lw, lh, det.level * 2.55, dw);
     ctx.drawImage(hi, dx, dy, dw, dh);
   } else {
     ctx.drawImage(v, dx, dy, dw, dh);
@@ -298,8 +300,9 @@ function liveLoop(t) {
 const hi = newCanvas(1, 1), hiCtx = hi.getContext('2d', { willReadFrequently: true });
 const bgLo = newCanvas(1, 1), bgLoCtx = bgLo.getContext('2d');
 const bgHi = newCanvas(1, 1), bgHiCtx = bgHi.getContext('2d', { willReadFrequently: true });
-function renderLiveBW(v, gray, lw, lh, cut) {
-  const hw = Math.min(LIVE_RENDER_MAX, v.videoWidth), hh = Math.round(hw * v.videoHeight / v.videoWidth);
+function renderLiveBW(v, gray, lw, lh, cut, dw) {
+  // Full quality for the screen: the camera frame at the displayed device px.
+  const hw = Math.round(Math.min(v.videoWidth, dw * dpr)), hh = Math.round(hw * v.videoHeight / v.videoWidth);
   if (hi.width !== hw || hi.height !== hh) { hi.width = bgHi.width = hw; hi.height = bgHi.height = hh; }
   hiCtx.drawImage(v, 0, 0, hw, hh);
   const img = hiCtx.getImageData(0, 0, hw, hh), px = img.data;
@@ -367,8 +370,8 @@ function snap() {
   if (!K.video.videoWidth) return;
   shutterSound();
   K.flash.classList.remove('go'); void K.flash.offsetWidth; K.flash.classList.add('go');
-  const c = toCanvas(K.video, SRC_MAX);
-  srcURL = null;
+  const c = toCanvas(K.video, Infinity);   // full native frame
+  baked = false;
   enterEdit(c);
 }
 
@@ -567,16 +570,29 @@ let _zoomTimer = 0;
 // ---- Done ----
 function done() {
   if (!cur) return;
+  // Bake the crop: only the cropped result is stored (never the full photo),
+  // at native resolution, upscaled to OUT_MIN if smaller. Grayscale first —
+  // etch only reads luma, and flat chroma lets a near-lossless JPEG stay small.
+  const k = outLongest(cur.crop) / Math.max(cur.crop.w, cur.crop.h);
   const full = regionCanvas(cur.crop, outLongest(cur.crop));
+  const fx = full.getContext('2d'), id = fx.getImageData(0, 0, full.width, full.height), d = id.data;
+  for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+  fx.putImageData(id, 0, 0);
+  // Erase ops move into the baked image's px, so reopening edits that image.
+  const ops = cur.ops.map(op => ({
+    ...op,
+    ...(op.r && { r: op.r * k }),
+    pts: op.pts.map(([x, y]) => [Math.round((x - cur.crop.x) * k), Math.round((y - cur.crop.y) * k)]),
+  }));
+  const scan = { v: 2, crop: { x: 0, y: 0, w: full.width, h: full.height }, ops };
   const etch = { ...cur.etch };
-  srcURL ||= src.toDataURL('image/jpeg', 0.85);
   const attrs = {
-    href: full.toDataURL('image/jpeg', 0.9),   // un-erased; ops apply as a mask
+    href: full.toDataURL('image/jpeg', 0.95),  // un-erased; ops apply as a mask
     naturalW: full.width, naturalH: full.height,
     etch,
-    etchHref: processToCanvas(full, etch, 0, scanEraser(cur)).toDataURL('image/png'),
+    etchHref: processToCanvas(full, etch, 0, scanEraser(scan)).toDataURL('image/png'),
     _etchSig: JSON.stringify(etch),          // matches image-etch-panel's signature → no re-bake
-    scan: { v: 1, src: srcURL, crop: { ...cur.crop }, ops: cur.ops },
+    scan,
   };
   const old = editId && store.findShape(editId);
   if (old) {
@@ -665,7 +681,7 @@ K.redo.addEventListener('click', () => stepHistory(fut, hist));
 $('kiosk-brush-down').addEventListener('click', () => setBrush(brush / 1.25));
 $('kiosk-brush-up').addEventListener('click', () => setBrush(brush * 1.25));
 K.shutter.addEventListener('click', () => (counting ? cancelCountdown() : startCountdown()));
-K.retake.addEventListener('click', () => { src = work = preview = cur = null; srcURL = null; startCamera().then(() => { armed = false; }); });
+K.retake.addEventListener('click', () => { src = work = preview = cur = null; startCamera().then(() => { armed = false; }); });
 K.cancel.addEventListener('click', closeKiosk);
 K.close.addEventListener('click', closeKiosk);
 K.done.addEventListener('click', done);
@@ -674,7 +690,7 @@ K.upload.addEventListener('change', e => {
   e.target.value = '';
   if (!f) return;
   const url = URL.createObjectURL(f);
-  loadImage(url).then(img => { srcURL = null; enterEdit(toCanvas(img, SRC_MAX)); })
+  loadImage(url).then(img => { baked = false; enterEdit(toCanvas(img, Infinity)); })
     .catch(() => showMsg('Could not read that image.'))
     .finally(() => URL.revokeObjectURL(url));
 });
