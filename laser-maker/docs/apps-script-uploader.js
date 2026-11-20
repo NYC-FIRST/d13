@@ -30,13 +30,14 @@
 // ============================================================
 
 function doPost(e) {
-  var body, pin, svg, filename;
+  var body, pin, svg, filename, overwrite;
 
   try {
     body     = JSON.parse(e.postData.contents);
     pin      = body.pin;
     svg      = body.svg;
     filename = body.filename;
+    overwrite = body.overwrite === true;
   } catch (err) {
     return _json({ error: 'Bad request' });
   }
@@ -59,8 +60,10 @@ function doPost(e) {
   var dateFolder = existing.hasNext() ? existing.next() : root.createFolder(today);
 
   // Same name same day = overwrite, so re-saves don't pile up duplicates.
+  // Without overwrite:true, report the clash instead so the app can ask first.
   var same = dateFolder.getFilesByName(filename);
   if (same.hasNext()) {
+    if (!overwrite) return _json({ exists: true });
     same.next().setContent(svg);
   } else {
     dateFolder.createFile(filename, svg, MimeType.PLAIN_TEXT);

@@ -73,13 +73,38 @@ function showPinDialog(showError = false) {
   });
 }
 
+// ---- Overwrite warning ----
+
+// Resolves true on OK, false on Go Back / Escape / backdrop click.
+function confirmOverwrite(filename) {
+  const backdrop = document.getElementById('overwrite-backdrop');
+  const ok = document.getElementById('overwrite-confirm-btn');
+  const back = document.getElementById('overwrite-cancel-btn');
+  document.getElementById('overwrite-filename').textContent = `${filename} is already saved today.`;
+  backdrop.hidden = false;
+  back.focus(); // safe default: Enter goes back
+  return new Promise(resolve => {
+    const done = v => {
+      backdrop.hidden = true;
+      ok.onclick = back.onclick = backdrop.onclick = null;
+      document.removeEventListener('keydown', onKey);
+      resolve(v);
+    };
+    const onKey = e => { if (e.key === 'Escape') done(false); };
+    ok.onclick = () => done(true);
+    back.onclick = () => done(false);
+    backdrop.onclick = e => { if (e.target === backdrop) done(false); };
+    document.addEventListener('keydown', onKey);
+  });
+}
+
 // ---- Drive upload ----
 
-async function _postToDrive(pin, svg, filename) {
+async function _postToDrive(pin, svg, filename, overwrite) {
   // No Content-Type header — avoids CORS preflight that Apps Script can't handle
   const resp = await fetch(DRIVE_UPLOAD_URL, {
     method: 'POST',
-    body: JSON.stringify({ pin, svg, filename }),
+    body: JSON.stringify({ pin, svg, filename, overwrite }),
   });
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   return resp.json();
@@ -96,10 +121,11 @@ export async function uploadToDrive(svgString, filename) {
     if (!pin) return null; // user skipped
   }
 
+  let overwrite = false;
   while (true) {
     let result;
     try {
-      result = await _postToDrive(pin, svgString, filename);
+      result = await _postToDrive(pin, svgString, filename, overwrite);
     } catch {
       return false;
     }
@@ -108,6 +134,13 @@ export async function uploadToDrive(svgString, filename) {
       localStorage.removeItem(PIN_KEY);
       pin = await showPinDialog(true);
       if (!pin) return null;
+      continue;
+    }
+
+    if (result.exists) {
+      if (!(await confirmOverwrite(filename))) return null; // Go Back
+      localStorage.setItem(PIN_KEY, pin); // PIN was accepted
+      overwrite = true;
       continue;
     }
 

@@ -727,6 +727,18 @@
     </div>
   </div>
 
+  <!-- Drive overwrite warning -->
+  <div id="overwrite-backdrop" class="export-backdrop" hidden>
+    <div class="export-dialog" role="alertdialog" aria-modal="true" aria-labelledby="overwrite-dialog-title">
+      <h3 class="export-dialog-title" id="overwrite-dialog-title" style="color:#dc2626">You are going to overwrite your file!</h3>
+      <p style="margin:0;font-size:13px;color:#dc2626" id="overwrite-filename"></p>
+      <div class="export-dialog-actions">
+        <button class="btn ghost" id="overwrite-cancel-btn">Go Back</button>
+        <button class="btn danger" id="overwrite-confirm-btn">OK</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Drive PIN dialog -->
   <div id="pin-backdrop" class="export-backdrop" hidden>
     <div class="export-dialog" role="dialog" aria-modal="true" aria-labelledby="pin-dialog-title">
