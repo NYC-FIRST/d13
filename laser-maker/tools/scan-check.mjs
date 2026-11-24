@@ -49,6 +49,7 @@ for (const [paper, skin] of [
   [[222, 220, 216], [235, 205, 190]],    // pale skin
   [[222, 220, 216], [110, 75, 55]],      // dark skin
   [[230, 212, 185], [225, 175, 140]],    // warm lamp: paper itself tinted
+  [[175, 173, 170], [250, 222, 208]],    // shadowed paper, face lit brighter
 ]) {
   const rgba = new Uint8ClampedArray(W * H * 4);
   const set = (x, y, r, g, b) => { const i = 4 * (y * W + x); rgba[i] = r; rgba[i + 1] = g; rgba[i + 2] = b; rgba[i + 3] = 255; };

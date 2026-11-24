@@ -177,24 +177,24 @@ export function autoParams(gray, w, h, longest = Math.max(w, h), { flat = true }
   };
 }
 
-// Skin vs paper, by tint: chroma = channel spread / brightest channel. The
-// paper's own tint (lamp color, white balance) is read off the brightest 10%
-// of pixels; a pixel more than SKIN_DELTA tintier than that is skin.
-// ponytail: assumes paper is the brightest thing in view; a lit face brighter
-// than the paper skews the reference. Fine for a held-up sheet.
+// Skin vs paper, by tint: chroma = channel spread / brightest channel. A lamp
+// tints everything in view alike; skin adds its own tint on top. So the
+// paper's tint is the least-tinted light pixels (10th percentile), however
+// bright a face is. A pixel more than SKIN_DELTA tintier than that is skin.
 export const SKIN_DELTA = 0.08;
 const chroma = (rgba, i) => {
   const r = rgba[4 * i], g = rgba[4 * i + 1], b = rgba[4 * i + 2], mx = Math.max(r, g, b);
   return mx < 40 ? 0 : (mx - Math.min(r, g, b)) / mx;    // too dark to judge tint
 };
+// Raw brightness (not flattened: that lifts the dark room to white too).
 function paperTint(gray, rgba) {
-  const hist = new Uint32Array(256);
-  for (let i = 0; i < gray.length; i++) hist[Math.min(255, gray[i] | 0)]++;
-  let cut = 255;
-  for (let n = 0; cut > 0 && n < gray.length * 0.1; cut--) n += hist[cut];
-  let s = 0, n = 0;
-  for (let i = 0; i < gray.length; i++) if (gray[i] >= cut) { s += chroma(rgba, i); n++; }
-  return n ? s / n : 0;
+  const { t } = otsu(gray);
+  const hist = new Uint32Array(101);
+  let n = 0;
+  for (let i = 0; i < gray.length; i++) if (gray[i] >= t) { hist[Math.round(chroma(rgba, i) * 100)]++; n++; }
+  let c = 0;
+  for (let k = 0; c < n * 0.1 && k <= 100; k++) { c += hist[k]; if (c >= n * 0.1) return k / 100; }
+  return 0;
 }
 // Is ink piece c sitting on skin? Votes the light pixels on a ring just outside its box.
 function onSkin(c, work, t, rgba, tint, w, h) {
