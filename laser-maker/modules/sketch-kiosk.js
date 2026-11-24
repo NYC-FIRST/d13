@@ -398,15 +398,41 @@ function tone(freq, dur, vol = 0.22) {
   o.connect(g).connect(audio.destination);
   o.start(t); o.stop(t + dur);
 }
+// Mechanical SLR shutter: mirror/curtain-open click + body thump, then the
+// curtain-close click ~85 ms later. Each click = band-passed noise transient.
+let noiseBuf = null;
+function shutterClick(t, freq, q, dur, vol) {
+  noiseBuf ??= (() => {
+    const b = audio.createBuffer(1, audio.sampleRate * 0.1, audio.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    return b;
+  })();
+  const s = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
+  s.buffer = noiseBuf;
+  f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(vol, t + 0.001);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  s.connect(f).connect(g).connect(audio.destination);
+  s.start(t); s.stop(t + dur);
+}
+function shutterThump(t, vol) {
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.frequency.setValueAtTime(180, t);
+  o.frequency.exponentialRampToValueAtTime(55, t + 0.05);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+  o.connect(g).connect(audio.destination);
+  o.start(t); o.stop(t + 0.06);
+}
 function shutterSound() {
   if (!audio) return;
-  const len = Math.round(audio.sampleRate * 0.12);
-  const buf = audio.createBuffer(1, len, audio.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
-  const s = audio.createBufferSource(), g = audio.createGain();
-  s.buffer = buf; g.gain.value = 0.5;
-  s.connect(g).connect(audio.destination);
-  s.start();
+  const t = audio.currentTime + 0.005;
+  shutterClick(t, 2600, 0.9, 0.035, 0.75);          // open: bright snap
+  shutterClick(t, 6500, 2, 0.015, 0.4);             //   metallic tick
+  shutterThump(t, 0.35);                            //   mirror slap in the body
+  shutterClick(t + 0.085, 3400, 1.2, 0.045, 0.7);   // close: second curtain
+  shutterClick(t + 0.088, 1200, 1.5, 0.03, 0.35);   //   lower rattle
 }
 
 function snap() {
