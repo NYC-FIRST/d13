@@ -119,7 +119,7 @@ export function components(gray, w, h, cut = 128) {
   for (let start = 0; start < labels.length; start++) {
     if (labels[start] !== -1 || gray[start] >= cut) continue;
     const id = comps.length;
-    const c = { area: 0, x0: w, y0: h, x1: -1, y1: -1, border: false };
+    const c = { area: 0, x0: w, y0: h, x1: -1, y1: -1, border: false, i: start };   // i: one of its pixels
     let sp = 0;
     stack[sp++] = start;
     labels[start] = id;
@@ -207,21 +207,82 @@ function onSkin(c, work, t, rgba, tint, w, h) {
   return skin > n / 2;
 }
 
+// ---- Paper ----
+// The sheet: the biggest bright, smooth, untinted region, with its holes (the
+// ink) filled. Smooth = low local contrast; that also cuts the sheet free where
+// it meets something bright (white yarn, a wall): the step at its edge breaks
+// the region. Returns a 0/1 mask, or null when nothing is paper-like.
+// ponytail: a line drawn edge to edge splits the sheet and only the bigger
+// half is kept; upgrade: merge regions along the sheet's straight edges.
+export const PAPER_STD = 8;      // max local std-dev (gray levels) on paper
+const PAPER_MIN = 0.03;          // smallest sheet, fraction of the frame
+export function findPaper(gray, w, h, rgba = null) {
+  const { t } = otsu(gray);
+  const g2 = new Float32Array(gray.length);                  // plain loops: typed-array .from(fn)/.filter are ~10× slower
+  for (let i = 0; i < g2.length; i++) g2[i] = gray[i] * gray[i];
+  const m = new Float32Array(gray.length), sq = new Float32Array(gray.length);
+  _boxPass(gray, m, w, h, 1); _boxPass(g2, sq, w, h, 1);     // 3×3 mean, one pass is plenty
+  const tint = rgba && paperTint(gray, rgba);
+  const p = new Uint8Array(w * h).fill(255);                 // components() selects dark: 0 = paper-like
+  for (let i = 0; i < p.length; i++) {
+    if (gray[i] < t || sq[i] - m[i] * m[i] > PAPER_STD ** 2) continue;
+    if (rgba && chroma(rgba, i) > tint + SKIN_DELTA) continue;
+    p[i] = 0;
+  }
+  const { labels, comps } = components(p, w, h);
+  const big = comps.map((c, id) => ({ ...c, id })).filter(c => c.area >= PAPER_MIN * w * h).sort((a, b) => b.area - a.area);
+  if (!big.length) return null;
+  // The biggest region touching the frame edge may be a wall. A held-up sheet
+  // off the edge wins over it, unless the sheet sits inside it — then it's
+  // the inside of a drawn shape on a close-up sheet, not a sheet.
+  let mask = filled(labels, big[0].id, w, h);
+  if (big[0].border) {
+    const sheet = big.find(c => !c.border && !mask[c.i]);
+    if (sheet) mask = filled(labels, sheet.id, w, h);
+  }
+  return mask;
+}
+// Region `id` with its holes filled: everything not reachable from the frame
+// edge without crossing it (4-connected, so a diagonal edge still seals).
+function filled(labels, id, w, h) {
+  const mask = new Uint8Array(w * h).fill(1), stack = new Int32Array(w * h);
+  let sp = 0;
+  const out = i => { if (mask[i] && labels[i] !== id) { mask[i] = 0; stack[sp++] = i; } };
+  for (let x = 0; x < w; x++) { out(x); out((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { out(y * w); out(y * w + w - 1); }
+  while (sp) {
+    const i = stack[--sp], x = i % w;
+    if (x > 0) out(i - 1); if (x < w - 1) out(i + 1); if (i >= w) out(i - w); if (i < w * (h - 1)) out(i + w);
+  }
+  return mask;
+}
+
 // Find the drawing on the page. Returns { box: {x,y,w,h} | null, level, work }
 // in the given buffer's pixel space; `work` is the (flattened) gray it used.
 //
-// Rule: ink = dark components that do NOT touch the frame edge. In a held-up
-// shot, edge-touching dark stuff is the room, the paper's edge or fingers.
-// Also dropped: dust and camera noise (tiny, or < 2% of the biggest piece) and
-// big sparse rings (the dark halo flattening leaves around a held-up paper).
-// With `rgba` (same pixels, ImageData.data), pieces sitting on skin are dropped
-// too: under flattening, eyes and brows beside the paper read as ink.
-// ponytail: a logo touching the frame edge gets dropped too. The live
-// viewfinder's detect box shows students to back off. Upgrade path: detect the
-// paper region (largest bright quad) and drop only components outside it.
+// Paper first: findPaper() locates the sheet; only ink on it counts, cut at a
+// level taken from the sheet's own pixels. Pass `rgba` (same pixels,
+// ImageData.data) so a face can't pass for paper. Then ink = dark components
+// that do NOT touch the frame edge, minus dust and camera noise (tiny, or < 2%
+// of the biggest piece), big sparse rings (the dark halo flattening leaves
+// around a held-up paper) and pieces sitting on skin. With no sheet found, the
+// same rules run on the whole frame.
+// ponytail: a logo touching the frame edge gets dropped. The live viewfinder's
+// detect box shows students to back off.
 export function detectLogo(gray, w, h, { flat = true, rgba = null } = {}) {
-  const work = flat ? flatten(gray, w, h) : gray;
-  const { t, m0, m1 } = otsu(work);
+  let work = flat ? flatten(gray, w, h) : gray;
+  // Paper first: look for ink only on the sheet, with the cut taken from the
+  // sheet's own pixels (a black sweater or dark room no longer drags it down
+  // and hides faint pencil). No sheet found → the edge rules below on the frame.
+  const paper = findPaper(gray, w, h, rgba);
+  let sheet = work;
+  if (paper) {
+    const masked = new Float32Array(work.length), on = new Float32Array(work.length);
+    let n = 0;
+    for (let i = 0; i < work.length; i++) masked[i] = paper[i] ? (on[n++] = work[i]) : 255;
+    work = masked; sheet = on.subarray(0, n);
+  }
+  const { t, m0, m1 } = otsu(sheet);
   const level = Math.round((t / 255) * 100);
   if (m1 - m0 < 40) return { box: null, level, work };   // blank page / no contrast
 

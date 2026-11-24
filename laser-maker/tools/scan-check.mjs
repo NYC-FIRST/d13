@@ -43,7 +43,7 @@ const r = detectLogo(room, W, H).box;
 assert.ok(r && r.x >= 70 && r.x + r.w <= 120 && r.y >= 50 && r.y + r.h <= 100, `ring case ${JSON.stringify(r)}`);
 
 // Face beside the paper: eyes on skin flatten into dark blobs off the frame
-// edge. Gray alone takes them as ink; with color they're dropped.
+// edge. They must stay out of the box.
 for (const [paper, skin] of [
   [[222, 220, 216], [205, 150, 120]],    // neutral light, medium skin
   [[222, 220, 216], [235, 205, 190]],    // pale skin
@@ -63,9 +63,32 @@ for (const [paper, skin] of [
     set(x, y, ...c);
   }
   const g = toGray(rgba, W, H);
-  if (skin[0] === 205) assert.ok(detectLogo(g, W, H).box.x + detectLogo(g, W, H).box.w > 135, 'gray alone grabs the eyes');
   const fb = detectLogo(g, W, H, { rgba }).box;
   assert.ok(fb && fb.x >= 30 && fb.x <= 40 && fb.x + fb.w <= 95 && fb.y >= 40 && fb.y + fb.h <= 105, `face case ${skin}: ${JSON.stringify(fb)}`);
+}
+
+// The screenshot case: sheet held beside a face, over a black/white checked
+// sweater (neutral, so no tint check helps), faint pencil + one bold dot.
+// The box must stay on the sheet.
+{
+  const rgba = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let c = [40, 40, 42];                                                        // room
+    if (x >= 40 && x < 95 && y >= 12 && y < 20) c = [35, 30, 28];               // hair
+    if (x >= 40 && x < 95 && y >= 20 && y < 90) c = [205, 150, 120];            // face
+    if (y >= 45 && y < 50 && ((x >= 52 && x < 60) || (x >= 75 && x < 83))) c = [40, 28, 25];   // eyes
+    if (y >= 95 && x < 100) c = x % 16 < 10 && (y - 95) % 16 >= 3 && (y - 95) % 16 < 13 ? [30, 30, 30] : [200, 200, 200];   // sweater: black blocks in white yarn
+    if (x >= 100 && x < 175 && y >= 10 && y < 140) {                             // sheet
+      c = [225, 224, 221];
+      const out = x >= 115 && x < 160 && y >= 30 && y < 120, inn = x >= 117 && x < 158 && y >= 32 && y < 118;
+      if (out && !inn) c = [160, 160, 162];                                      // faint pencil
+      if (x >= 130 && x < 134 && y >= 50 && y < 54) c = [50, 50, 52];            // bold dot
+    }
+    const i = 4 * (y * W + x); rgba[i] = c[0]; rgba[i + 1] = c[1]; rgba[i + 2] = c[2]; rgba[i + 3] = 255;
+  }
+  const sb = detectLogo(toGray(rgba, W, H), W, H, { rgba }).box;
+  assert.ok(sb && sb.x >= 100 && sb.x + sb.w <= 175 && sb.y >= 10 && sb.y + sb.h <= 140, `sheet case ${JSON.stringify(sb)}`);
+  assert.ok(sb.x <= 115 && sb.x + sb.w >= 160, `faint pencil kept ${JSON.stringify(sb)}`);
 }
 
 // Blank page → no box.
