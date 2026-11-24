@@ -5,6 +5,7 @@
 //   camera  live webcam (not mirrored), optional Live B&W view + logo box.
 //           Hold still mode auto-starts the countdown once the paper is steady;
 //           click / Space always works.
+//           drag a box on the live video = snap now, cropped to that box.
 //   edit    auto crop box (drag to draw a new one, handles resize, Space+drag moves the photo under it),
 //           eraser, lasso erase, kiosk undo/redo, shared etch controls.
 //   Done    image shape: href = the CROPPED photo only (crop baked in; the
@@ -275,6 +276,7 @@ async function startCamera() {
 
 function stopCamera() {
   cancelAnimationFrame(raf); raf = 0;
+  camDrag = null;
   cancelCountdown();
   stream?.getTracks().forEach(t => t.stop());
   stream = null;
@@ -284,6 +286,9 @@ function stopCamera() {
 const live = newCanvas(LIVE_W, 270);
 const liveCtx = live.getContext('2d', { willReadFrequently: true });
 let prevGray = null, prevBox = null, stillMs = 0, lastT = 0, armed = true;
+// Drag a box on the live video = snap now, cropped to it. camView maps stage px → video px.
+let camDrag = null, camView = null;
+const CAM_DRAG_MIN = 8;   // px: shorter = a click (countdown)
 
 function liveLoop(t) {
   raf = requestAnimationFrame(liveLoop);
@@ -298,7 +303,7 @@ function liveLoop(t) {
   const gray = toGray(id.data, lw, lh);
   const det = detectLogo(gray, lw, lh, { flat: dev.flatten });
 
-  if (dev.mode === 'hold' && prevGray) {
+  if (dev.mode === 'hold' && prevGray && !camDrag) {
     const diff = frameDiff(gray, prevGray);
     const still = diff < STILL_DIFF && det.box && iou(det.box, prevBox) > STILL_IOU;
     if (!armed) { if (diff > MOVE_DIFF || !det.box) armed = true; }        // re-arm after Retake
@@ -313,13 +318,20 @@ function liveLoop(t) {
   // Draw: B&W (what the etch will see) or the plain video, plus the logo box.
   clearStage();
   const k = Math.min(W / lw, H / lh), dw = lw * k, dh = lh * k, dx = (W - dw) / 2, dy = (H - dh) / 2;
+  camView = { dx, dy, s: dw / v.videoWidth };
   if (dev.liveBW) {
     renderLiveBW(v, gray, lw, lh, det.level * 2.55, dw);
     ctx.drawImage(hi, dx, dy, dw, dh);
   } else {
     ctx.drawImage(v, dx, dy, dw, dh);
   }
-  if (det.box) {
+  if (camDrag?.moved) {
+    const [a, b] = [camDrag.a, camDrag.b];
+    const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), w = Math.abs(a.x - b.x), h = Math.abs(a.y - b.y);
+    ctx.fillStyle = 'rgba(10,12,16,.55)';
+    ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.rect(x, y, w, h); ctx.fill('evenodd');
+    ctx.lineWidth = 2; ctx.strokeStyle = '#2563EB'; ctx.strokeRect(x, y, w, h);
+  } else if (det.box) {
     const b = det.box, bx = dx + b.x * k, by = dy + b.y * k, bw = b.w * k, bh = b.h * k;
     ctx.save();
     ctx.setLineDash([8, 6]); ctx.lineWidth = 2; ctx.strokeStyle = '#22c55e';
@@ -436,13 +448,30 @@ function shutterSound() {
   shutterClick(t + 0.088, 1200, 1.5, 0.03, 0.35);   //   lower rattle
 }
 
-function snap() {
+function snap(crop = null) {
   if (!K.video.videoWidth) return;
   shutterSound();
   K.flash.classList.remove('go'); void K.flash.offsetWidth; K.flash.classList.add('go');
   const c = toCanvas(K.video, Infinity);   // full native frame
   baked = false;
-  enterEdit(c);
+  enterEdit(c, crop ? { crop } : {});
+}
+
+// Stage drag rect → video px, clamped to the frame. Null if it misses the frame.
+function camCrop(a, b) {
+  const v = K.video, { dx, dy, s } = camView;
+  const cl = (n, m) => Math.max(0, Math.min(m, Math.round(n)));
+  const x0 = cl((Math.min(a.x, b.x) - dx) / s, v.videoWidth), x1 = cl((Math.max(a.x, b.x) - dx) / s, v.videoWidth);
+  const y0 = cl((Math.min(a.y, b.y) - dy) / s, v.videoHeight), y1 = cl((Math.max(a.y, b.y) - dy) / s, v.videoHeight);
+  return x1 - x0 < 12 || y1 - y0 < 12 ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+function camUp() {
+  const d = camDrag;
+  camDrag = null;
+  if (!d || stage !== 'camera') return;
+  if (!d.moved) { startCountdown(); return; }       // click → countdown (no-op if already counting)
+  const crop = camView && camCrop(d.a, d.b);
+  if (crop) snap(crop);
 }
 
 // ---- Edit stage: view, render, preview ----
@@ -546,9 +575,16 @@ let spaceDown = false;   // Space+drag = move the photo under the box (Illustrat
 const CURSORS = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize' };
 
 K.canvas.addEventListener('pointerdown', e => {
-  if (stage === 'camera') { if (!counting) startCountdown(); return; }    // click to snap
-  if (stage !== 'edit' || !cur || e.button !== 0) return;
+  if (stage !== 'camera' && stage !== 'edit') return;
+  if (e.button !== 0) return;
   const p = pt(e);
+  if (stage === 'camera') {                      // click = countdown, drag = snap cropped (camUp)
+    if (!stream) return;
+    K.canvas.setPointerCapture(e.pointerId);
+    camDrag = { a: p, b: p, moved: false };
+    return;
+  }
+  if (!cur) return;
   K.canvas.setPointerCapture(e.pointerId);
   if (tool === 'crop') {
     snapshot();
@@ -569,6 +605,16 @@ K.canvas.addEventListener('pointerdown', e => {
 });
 
 K.canvas.addEventListener('pointermove', e => {
+  if (stage === 'camera') {
+    K.canvas.style.cursor = 'crosshair';
+    if (!camDrag) return;
+    camDrag.b = pt(e);
+    if (!camDrag.moved && Math.hypot(camDrag.b.x - camDrag.a.x, camDrag.b.y - camDrag.a.y) > CAM_DRAG_MIN) {
+      camDrag.moved = true;
+      cancelCountdown();                         // dragging wins over a running countdown
+    }
+    return;
+  }
   if (stage !== 'edit' || !cur) return;
   const p = pt(e);
   hover = p;
@@ -613,6 +659,7 @@ K.canvas.addEventListener('pointermove', e => {
 });
 
 function endDrag() {
+  if (camDrag) { camUp(); return; }
   if (!drag) return;
   const d = drag;
   drag = null;
@@ -630,7 +677,7 @@ function endDrag() {
   renderEdit();
 }
 K.canvas.addEventListener('pointerup', endDrag);
-K.canvas.addEventListener('pointercancel', endDrag);
+K.canvas.addEventListener('pointercancel', () => { camDrag = null; endDrag(); });
 K.canvas.addEventListener('pointerleave', () => { hover = null; if (stage === 'edit') renderEdit(); });
 
 K.canvas.addEventListener('wheel', e => {
@@ -716,8 +763,8 @@ function setTool(t) {
 function setBrush(b) { brush = Math.max(6, Math.min(160, Math.round(b))); K.brush.textContent = `${brush} px`; renderEdit(); }
 
 const HINTS = {
-  hold: 'Hold your drawing up to the camera and keep it still. Or click / press Space.',
-  shoot: 'Hold your drawing up to the camera, then click or press Space.',
+  hold: 'Hold your drawing up to the camera and keep it still. Or click / press Space. Drag a box around it to snap just that.',
+  shoot: 'Hold your drawing up to the camera, then click or press Space. Drag a box around it to snap just that.',
   edit: 'Drag around your drawing to crop. Drag the box edges to adjust. Space+drag to move. ⇧E eraser · Q lasso · [ ] brush size',
 };
 function syncUI() {
