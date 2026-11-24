@@ -147,7 +147,8 @@ function stepHistory(from, to) {
 // ---- Auto ----
 function detectCrop(c) {
   const small = toCanvas(c, LIVE_W);
-  const { box } = detectLogo(grayOf(small), small.width, small.height, { flat: dev.flatten });
+  const rgba = small.getContext('2d').getImageData(0, 0, small.width, small.height).data;
+  const { box } = detectLogo(toGray(rgba, small.width, small.height), small.width, small.height, { flat: dev.flatten, rgba });
   if (!box) return { x: 0, y: 0, w: c.width, h: c.height };
   const k = c.width / small.width;
   return { x: Math.round(box.x * k), y: Math.round(box.y * k), w: Math.round(box.w * k), h: Math.round(box.h * k) };
@@ -303,7 +304,7 @@ function liveLoop(t) {
   liveCtx.drawImage(v, 0, 0, lw, lh);
   const id = liveCtx.getImageData(0, 0, lw, lh);
   const gray = toGray(id.data, lw, lh);
-  const det = detectLogo(gray, lw, lh, { flat: dev.flatten });
+  const det = detectLogo(gray, lw, lh, { flat: dev.flatten, rgba: id.data });
 
   if (dev.mode === 'hold' && prevGray && !camDrag) {
     const diff = frameDiff(gray, prevGray);

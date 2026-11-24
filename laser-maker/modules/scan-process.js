@@ -177,6 +177,36 @@ export function autoParams(gray, w, h, longest = Math.max(w, h), { flat = true }
   };
 }
 
+// Skin vs paper, by tint: chroma = channel spread / brightest channel. The
+// paper's own tint (lamp color, white balance) is read off the brightest 10%
+// of pixels; a pixel more than SKIN_DELTA tintier than that is skin.
+// ponytail: assumes paper is the brightest thing in view; a lit face brighter
+// than the paper skews the reference. Fine for a held-up sheet.
+export const SKIN_DELTA = 0.08;
+const chroma = (rgba, i) => {
+  const r = rgba[4 * i], g = rgba[4 * i + 1], b = rgba[4 * i + 2], mx = Math.max(r, g, b);
+  return mx < 40 ? 0 : (mx - Math.min(r, g, b)) / mx;    // too dark to judge tint
+};
+function paperTint(gray, rgba) {
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < gray.length; i++) hist[Math.min(255, gray[i] | 0)]++;
+  let cut = 255;
+  for (let n = 0; cut > 0 && n < gray.length * 0.1; cut--) n += hist[cut];
+  let s = 0, n = 0;
+  for (let i = 0; i < gray.length; i++) if (gray[i] >= cut) { s += chroma(rgba, i); n++; }
+  return n ? s / n : 0;
+}
+// Is ink piece c sitting on skin? Votes the light pixels on a ring just outside its box.
+function onSkin(c, work, t, rgba, tint, w, h) {
+  const g = 3;
+  const x0 = Math.max(0, c.x0 - g), x1 = Math.min(w - 1, c.x1 + g), y0 = Math.max(0, c.y0 - g), y1 = Math.min(h - 1, c.y1 + g);
+  let n = 0, skin = 0;
+  const at = (x, y) => { const i = y * w + x; if (work[i] < t) return; n++; if (chroma(rgba, i) > tint + SKIN_DELTA) skin++; };
+  for (let x = x0; x <= x1; x++) { at(x, y0); at(x, y1); }
+  for (let y = y0 + 1; y < y1; y++) { at(x0, y); at(x1, y); }
+  return skin > n / 2;
+}
+
 // Find the drawing on the page. Returns { box: {x,y,w,h} | null, level, work }
 // in the given buffer's pixel space; `work` is the (flattened) gray it used.
 //
@@ -184,20 +214,24 @@ export function autoParams(gray, w, h, longest = Math.max(w, h), { flat = true }
 // shot, edge-touching dark stuff is the room, the paper's edge or fingers.
 // Also dropped: dust and camera noise (tiny, or < 2% of the biggest piece) and
 // big sparse rings (the dark halo flattening leaves around a held-up paper).
+// With `rgba` (same pixels, ImageData.data), pieces sitting on skin are dropped
+// too: under flattening, eyes and brows beside the paper read as ink.
 // ponytail: a logo touching the frame edge gets dropped too. The live
 // viewfinder's detect box shows students to back off. Upgrade path: detect the
 // paper region (largest bright quad) and drop only components outside it.
-export function detectLogo(gray, w, h, { flat = true } = {}) {
+export function detectLogo(gray, w, h, { flat = true, rgba = null } = {}) {
   const work = flat ? flatten(gray, w, h) : gray;
   const { t, m0, m1 } = otsu(work);
   const level = Math.round((t / 255) * 100);
   if (m1 - m0 < 40) return { box: null, level, work };   // blank page / no contrast
 
   const { comps } = components(work, w, h, t);
+  const tint = rgba && paperTint(gray, rgba);
   const ink = comps.filter(c => {
     if (c.border) return false;
     const bw = c.x1 - c.x0 + 1, bh = c.y1 - c.y0 + 1;
-    return !(bw * bh > 0.5 * w * h && c.area / (bw * bh) < 0.08);     // paper-edge ring
+    if (bw * bh > 0.5 * w * h && c.area / (bw * bh) < 0.08) return false;   // paper-edge ring
+    return !(rgba && onSkin(c, work, t, rgba, tint, w, h));
   });
   // Dust / camera noise (flattening turns a dark room into speckle): drop
   // pieces under an absolute floor or 2% of the biggest ink piece.

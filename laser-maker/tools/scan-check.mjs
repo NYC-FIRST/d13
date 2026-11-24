@@ -1,6 +1,6 @@
 // Self-check for modules/scan-process.js — run: node laser-maker/tools/scan-check.mjs
 import assert from 'node:assert/strict';
-import { flatten, otsu, detectLogo, despeckle, autoParams, frameDiff, iou, sharpness, boxBlur } from '../modules/scan-process.js';
+import { toGray, flatten, otsu, detectLogo, despeckle, autoParams, frameDiff, iou, sharpness, boxBlur } from '../modules/scan-process.js';
 
 // Synthetic held-up shot: paper lit from the right (gradient 120 → 230), an
 // ink square outline, a dark room band on the left edge, one 1px dust speck.
@@ -41,6 +41,31 @@ for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
 }
 const r = detectLogo(room, W, H).box;
 assert.ok(r && r.x >= 70 && r.x + r.w <= 120 && r.y >= 50 && r.y + r.h <= 100, `ring case ${JSON.stringify(r)}`);
+
+// Face beside the paper: eyes on skin flatten into dark blobs off the frame
+// edge. Gray alone takes them as ink; with color they're dropped.
+for (const [paper, skin] of [
+  [[222, 220, 216], [205, 150, 120]],    // neutral light, medium skin
+  [[222, 220, 216], [235, 205, 190]],    // pale skin
+  [[222, 220, 216], [110, 75, 55]],      // dark skin
+  [[230, 212, 185], [225, 175, 140]],    // warm lamp: paper itself tinted
+]) {
+  const rgba = new Uint8ClampedArray(W * H * 4);
+  const set = (x, y, r, g, b) => { const i = 4 * (y * W + x); rgba[i] = r; rgba[i + 1] = g; rgba[i + 2] = b; rgba[i + 3] = 255; };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let c = [50, 50, 50];                                                       // room
+    if (x >= 15 && x < 110 && y >= 15 && y < 135) c = paper;                   // paper
+    const sq = x >= 40 && x < 85 && y >= 50 && y < 95, hole = x >= 44 && x < 81 && y >= 54 && y < 91;
+    if (sq && !hole) c = [25, 25, 30];                                          // ink
+    if (x >= 118 && x < 192 && y >= 25 && y < 125) c = skin;                    // skin
+    if (y >= 60 && y < 67 && ((x >= 135 && x < 147) || (x >= 162 && x < 174))) c = [40, 28, 25];   // eyes
+    set(x, y, ...c);
+  }
+  const g = toGray(rgba, W, H);
+  if (skin[0] === 205) assert.ok(detectLogo(g, W, H).box.x + detectLogo(g, W, H).box.w > 135, 'gray alone grabs the eyes');
+  const fb = detectLogo(g, W, H, { rgba }).box;
+  assert.ok(fb && fb.x >= 30 && fb.x <= 40 && fb.x + fb.w <= 95 && fb.y >= 40 && fb.y + fb.h <= 105, `face case ${skin}: ${JSON.stringify(fb)}`);
+}
 
 // Blank page → no box.
 assert.equal(detectLogo(new Float32Array(W * H).fill(200), W, H).box, null, 'blank page');
