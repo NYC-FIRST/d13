@@ -226,6 +226,17 @@ export function frameDiff(a, b) {
   return n ? s / n / 255 : 1;
 }
 
+// Focus score: mean squared gradient. Higher = sharper.
+// ponytail: noise and exposure also move it; fine for comparing frames ~30 ms apart.
+export function sharpness(gray, w, h) {
+  let s = 0;
+  for (let y = 1; y < h; y++) for (let x = 1; x < w; x++) {
+    const i = y * w + x, gx = gray[i] - gray[i - 1], gy = gray[i] - gray[i - w];
+    s += gx * gx + gy * gy;
+  }
+  return s / Math.max(1, (w - 1) * (h - 1));
+}
+
 // Intersection-over-union of two boxes (0 when either is missing).
 export function iou(a, b) {
   if (!a || !b) return 0;

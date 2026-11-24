@@ -29,7 +29,7 @@ import { uid, PX_PER_INCH } from './utils.js';
 import { toast } from './toast.js';
 import { DEFAULT_ETCH, processToCanvas, loadImage } from './image-filters.js';
 import { mountEtchControls } from './etch-controls.js';
-import { toGray, detectLogo, autoParams, frameDiff, iou, paintOp, scanEraser, boxBlur } from './scan-process.js';
+import { toGray, detectLogo, autoParams, frameDiff, iou, paintOp, scanEraser, boxBlur, sharpness } from './scan-process.js';
 
 // ---- Calibration knobs (webcam noise / auto-exposure vary by laptop) ----
 const LIVE_W = 480;        // live analysis width
@@ -42,6 +42,8 @@ const OUT_MIN = 1200;      // output longest side: small crops are upscaled (≤
                            // BEFORE the 1-bit cut → smooth edges, ~400 DPI at 3 in
 const PLACE_W_IN = 3;      // new scans land this wide on the canvas
 const COUNT_FROM = 3;
+const BURST_MS = 600;      // snap keeps the sharpest frame in this window (autofocus hunting)
+const FOCUS_WIN = 400;     // native px square, centered on the logo, scored for focus
 
 const $ = id => document.getElementById(id);
 const K = {
@@ -383,7 +385,7 @@ function renderLiveBW(v, gray, lw, lh, cut, dw) {
 // ---- Countdown, sound, capture ----
 let counting = false, countTimer = 0;
 function startCountdown() {
-  if (counting || stage !== 'camera' || !stream) return;
+  if (counting || snapping || stage !== 'camera' || !stream) return;
   counting = true;
   let n = COUNT_FROM;
   const tick = () => {
@@ -418,13 +420,32 @@ function shutterSound() {
   shutterAudio.play().catch(() => {});
 }
 
-function snap(crop = null) {
-  if (!K.video.videoWidth) return;
+// Autofocus can hunt (a face behind the paper, a hand leaving): grab every
+// camera frame for BURST_MS and keep the sharpest one, scored on the logo.
+let snapping = false;
+async function snap(crop = null) {
+  const v = K.video;
+  if (!v.videoWidth || snapping) return;
+  snapping = true;
   shutterSound();
   K.flash.classList.remove('go'); void K.flash.offsetWidth; K.flash.classList.add('go');
-  const c = toCanvas(K.video, Infinity);   // full native frame
+  const k = v.videoWidth / LIVE_W;
+  const area = crop || (prevBox && { x: prevBox.x * k, y: prevBox.y * k, w: prevBox.w * k, h: prevBox.h * k })
+    || { x: 0, y: 0, w: v.videoWidth, h: v.videoHeight };
+  const fw = Math.round(Math.min(FOCUS_WIN, area.w)), fh = Math.round(Math.min(FOCUS_WIN, area.h));
+  const fx = Math.round(area.x + (area.w - fw) / 2), fy = Math.round(area.y + (area.h - fh) / 2);
+  let best = null, bestScore = -1;
+  const end = performance.now() + BURST_MS;
+  do {
+    const c = toCanvas(v, Infinity);   // full native frame
+    const score = sharpness(toGray(c.getContext('2d').getImageData(fx, fy, fw, fh).data, fw, fh), fw, fh);
+    if (score > bestScore) { bestScore = score; best = c; }
+    await new Promise(r => v.requestVideoFrameCallback(() => r()));
+  } while (performance.now() < end && stage === 'camera');
+  snapping = false;
+  if (stage !== 'camera') return;
   baked = false;
-  enterEdit(c, crop ? { crop } : {});
+  enterEdit(best, crop ? { crop } : {});
 }
 
 // Stage drag rect → video px, clamped to the frame. Null if it misses the frame.

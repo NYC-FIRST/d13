@@ -1,6 +1,6 @@
 // Self-check for modules/scan-process.js — run: node laser-maker/tools/scan-check.mjs
 import assert from 'node:assert/strict';
-import { flatten, otsu, detectLogo, despeckle, autoParams, frameDiff, iou } from '../modules/scan-process.js';
+import { flatten, otsu, detectLogo, despeckle, autoParams, frameDiff, iou, sharpness, boxBlur } from '../modules/scan-process.js';
 
 // Synthetic held-up shot: paper lit from the right (gradient 120 → 230), an
 // ink square outline, a dark room band on the left edge, one 1px dust speck.
@@ -70,5 +70,8 @@ assert.equal(frameDiff(img, img), 0);
 assert.ok(frameDiff(img, shifted) > 0.02, 'motion detected');
 assert.equal(iou({ x: 0, y: 0, w: 10, h: 10 }, { x: 0, y: 0, w: 10, h: 10 }), 1);
 assert.equal(iou({ x: 0, y: 0, w: 10, h: 10 }, null), 0);
+
+// Sharpness: an out-of-focus copy scores lower.
+assert.ok(sharpness(img, W, H) > 2 * sharpness(boxBlur(img, W, H, 3), W, H), 'blur scores lower');
 
 console.log('scan-process: all checks pass');
