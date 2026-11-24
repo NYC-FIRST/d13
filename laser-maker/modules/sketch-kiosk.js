@@ -5,7 +5,7 @@
 //   camera  live webcam (not mirrored), optional Live B&W view + logo box.
 //           Hold still mode auto-starts the countdown once the paper is steady;
 //           click / Space always works.
-//   edit    auto crop box (handles resize, drag photo to move it under the box),
+//   edit    auto crop box (drag to draw a new one, handles resize, Space+drag moves the photo under it),
 //           eraser, lasso erase, kiosk undo/redo, shared etch controls.
 //   Done    image shape: href = the CROPPED photo only (crop baked in; the
 //           full photo is never stored), attrs.etch = params, attrs.scan =
@@ -193,6 +193,7 @@ function loadShape(sh) {
 
 function enterEdit(c, init = {}) {
   stopCamera();
+  showMsg('');
   src = c; preview = null;
   cur = { crop: { ...(init.crop || detectCrop(c)) }, ops: structuredClone(init.ops || []), etch: null };
   rebuildWork();
@@ -504,7 +505,7 @@ function renderEdit() {
 
   // Inside the crop: etch preview — except while moving/resizing the box,
   // where the raw photo shows (the preview would lag behind the box).
-  const moving = drag && (drag.kind === 'pan' || HANDLES.includes(drag.kind));
+  const moving = drag && (drag.kind === 'pan' || drag.kind === 'draw' || HANDLES.includes(drag.kind));
   if (preview && !moving) {
     ctx.fillStyle = '#fff'; ctx.fillRect(r.x, r.y, r.w, r.h);
     ctx.drawImage(preview, r.x, r.y, r.w, r.h);
@@ -541,6 +542,7 @@ function hitHandle(p) {
   const r = cropScreen();
   return HANDLES.find(h => { const q = handlePos(r, h); return Math.abs(q.x - p.x) <= 9 && Math.abs(q.y - p.y) <= 9; }) || null;
 }
+let spaceDown = false;   // Space+drag = move the photo under the box (Illustrator hand)
 const CURSORS = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize' };
 
 K.canvas.addEventListener('pointerdown', e => {
@@ -550,7 +552,9 @@ K.canvas.addEventListener('pointerdown', e => {
   K.canvas.setPointerCapture(e.pointerId);
   if (tool === 'crop') {
     snapshot();
-    drag = { kind: hitHandle(p) || 'pan', start: p, crop0: { ...cur.crop }, view0: { ...view } };
+    // Handle = resize, Space+drag = move the photo under the box, else draw a new box
+    // (anywhere, even inside the old one: a bad auto box usually covers the drawing).
+    drag = { kind: hitHandle(p) || (spaceDown ? 'pan' : 'draw'), start: p, crop0: { ...cur.crop }, view0: { ...view } };
   } else if (tool === 'erase') {
     snapshot();
     const op = { t: 'erase', r: Math.max(1, Math.round(brush / 2 / view.s)), pts: [toSrc(p)] };
@@ -569,7 +573,7 @@ K.canvas.addEventListener('pointermove', e => {
   const p = pt(e);
   hover = p;
   if (!drag) {
-    K.canvas.style.cursor = tool === 'erase' ? 'none' : tool === 'lasso' ? 'crosshair' : (CURSORS[hitHandle(p)] || 'grab');
+    K.canvas.style.cursor = tool === 'erase' ? 'none' : tool === 'lasso' ? 'crosshair' : (CURSORS[hitHandle(p)] || (spaceDown ? 'grab' : 'crosshair'));
     if (tool === 'erase') renderEdit();
     return;
   }
@@ -580,6 +584,13 @@ K.canvas.addEventListener('pointermove', e => {
     cur.crop.x = Math.round(drag.crop0.x - dx / view.s);
     cur.crop.y = Math.round(drag.crop0.y - dy / view.s);
     K.canvas.style.cursor = 'grabbing';
+  } else if (drag.kind === 'draw') {
+    // Drag a fresh box over the drawing, clamped to the photo. Too small = keep the old box.
+    const [ax, ay] = toSrc(drag.start), [bx, by] = toSrc(p);
+    const cl = (v, m) => Math.max(0, Math.min(m, v));
+    const x0 = cl(Math.min(ax, bx), src.width), x1 = cl(Math.max(ax, bx), src.width);
+    const y0 = cl(Math.min(ay, by), src.height), y1 = cl(Math.max(ay, by), src.height);
+    cur.crop = (x1 - x0 < 12 || y1 - y0 < 12) ? { ...drag.crop0 } : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   } else if (HANDLES.includes(drag.kind)) {
     const h = drag.kind, c0 = drag.crop0, MIN = 12;
     const dx = (p.x - drag.start.x) / view.s, dy = (p.y - drag.start.y) / view.s;
@@ -707,7 +718,7 @@ function setBrush(b) { brush = Math.max(6, Math.min(160, Math.round(b))); K.brus
 const HINTS = {
   hold: 'Hold your drawing up to the camera and keep it still. Or click / press Space.',
   shoot: 'Hold your drawing up to the camera, then click or press Space.',
-  edit: 'Drag the box edges to crop. Drag the photo to move it. ⇧E eraser · Q lasso · [ ] brush size',
+  edit: 'Drag around your drawing to crop. Drag the box edges to adjust. Space+drag to move. ⇧E eraser · Q lasso · [ ] brush size',
 };
 function syncUI() {
   K.kiosk.dataset.stage = stage;
@@ -778,6 +789,7 @@ window.addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); closeKiosk(); return; }
   if (stage === 'camera' && e.code === 'Space') { e.preventDefault(); counting ? cancelCountdown() : startCountdown(); return; }
   if (stage !== 'edit' || inField) return;
+  if (e.code === 'Space') { e.preventDefault(); if (!spaceDown) { spaceDown = true; K.canvas.style.cursor = 'grab'; } return; }
   if (mod && key === 'z') { e.preventDefault(); e.shiftKey ? stepHistory(fut, hist) : stepHistory(hist, fut); return; }
   if (mod && key === 'y') { e.preventDefault(); stepHistory(fut, hist); return; }
   if (mod) return;
@@ -790,7 +802,10 @@ window.addEventListener('keydown', e => {
   else return;
   e.preventDefault();
 }, { capture: true });
-window.addEventListener('keyup', e => { if (!K.backdrop.hidden) e.stopImmediatePropagation(); }, { capture: true });
+window.addEventListener('keyup', e => {
+  if (e.code === 'Space') spaceDown = false;
+  if (!K.backdrop.hidden) e.stopImmediatePropagation();
+}, { capture: true });
 
 setBrush(brush);
 syncUI();
