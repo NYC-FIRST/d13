@@ -195,6 +195,15 @@
       <!-- Process / Appearance -->
       <div class="panel">
         <header class="panel-h"><span>Process</span></header>
+        <!-- Image actions (shown for any single image, regardless of process) -->
+        <div id="image-actions" style="display:none;margin-bottom:10px;border-bottom:1px solid var(--rule);padding-bottom:6px">
+          <div class="prop-row">
+            <button class="btn ghost" id="ie-scan" style="flex:1" title="Crop, erase and retune in Sketch to Etch (or double-click the image)">Crop &amp; erase</button>
+          </div>
+          <div class="prop-row">
+            <button class="btn ghost" id="ie-trace" style="flex:1">Convert to vector</button>
+          </div>
+        </div>
         <!-- Process type selector -->
         <div class="prop-row">
           <label class="prop-label">Type</label>
@@ -361,16 +370,6 @@
 
         <!-- Raster Etch (shown when a single image is set to Etch) -->
         <div id="appearance-image-etch" style="display:none"></div>
-
-        <!-- Image actions (shown for any single image, regardless of process) -->
-        <div id="image-actions" style="display:none">
-          <div class="prop-row" style="margin-top:6px;border-top:1px solid var(--rule);padding-top:10px">
-            <button class="btn ghost" id="ie-trace" style="flex:1">Convert to vector</button>
-          </div>
-          <div class="prop-row">
-            <button class="btn ghost" id="ie-scan" style="flex:1" title="Re-crop, erase and retune (or double-click the image)">Edit in Sketch to Etch</button>
-          </div>
-        </div>
 
         <!-- Process type description -->
         <p id="process-type-desc" class="process-desc"></p>

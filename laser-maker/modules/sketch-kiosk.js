@@ -11,7 +11,7 @@
 //   Done    image shape: href = the CROPPED photo only (crop baked in; the
 //           full photo is never stored), attrs.etch = params, attrs.scan =
 //           { crop, ops } in href px so it can be reopened to re-erase/retune
-//           (double-click an image, or "Edit in Sketch to Etch").
+//           (double-click an image, or "Crop & erase").
 //
 // Erase ops are an OUTPUT mask in the etch pipeline (scanEraser): erased pixels
 // come out white and nothing else changes, so erasing never grows black and
