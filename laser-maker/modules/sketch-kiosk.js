@@ -59,8 +59,8 @@ const K = {
 const ctx = K.canvas.getContext('2d');
 
 // ---- Dev toggles (pending UX decision — see plan D6/D15). Persisted. ----
-const DEV_KEY = 'lm-kiosk-dev';
-const dev = { liveBW: true, flatten: true, mode: 'hold' };
+const DEV_KEY = 'lm-kiosk-dev2';   // v2: new defaults reset any saved v1 prefs
+const dev = { liveBW: false, flatten: true, mode: 'shoot' };
 try { Object.assign(dev, JSON.parse(localStorage.getItem(DEV_KEY))); } catch (_) { /* defaults */ }
 const saveDev = () => { try { localStorage.setItem(DEV_KEY, JSON.stringify(dev)); } catch (_) { /* ignore */ } };
 
