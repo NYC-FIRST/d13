@@ -109,7 +109,7 @@ Each child directory is a self-contained app or page, holding its own page and a
 | `laser-maker/` | `laser-maker.html` | `/d13-app/laser-maker` | Browser-based vector design tool for laser cutting |
 | `bed-maker/` | `bed-maker.html` | `/d13-app/bed-maker` | Merges a day's Laser Maker SVGs onto one 36×24 laser bed |
 | `arcade/` | `arcade.html` | `/d13-app/arcade` | 8-bit virtual arcade for student MakeCode games |
-| `stem-stations/` | `stem-stations.html` | `/d13-app/stem-stations` | STEM stations landing page |
+| `stem-stations/` | `stem-stations.html` | `/d13-app/stem-stations` | STEM stations landing page (+ `play.html` Flash pop-over player) |
 | `bird-bingo/` | `bird-bingo.html` | `/d13-app/bird-bingo` | Bird bingo game |
 | `hello-waves/` | `hello-waves.html` | `/d13-app/hello-waves` | Hello waves app |
 | `present/` | `present.html` | `/d13-app/present` | One-off projector page for the 2026-09-11 staff PD. Standalone, not linked from the site |
