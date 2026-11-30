@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base href="/d13-app/stem-stations/"> <!-- set-base.sh -->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Play</title>
+<!-- Bare Flash player: play?swf=<https url>. Loaded in the stem-stations pop-over iframe. -->
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 14px system-ui, sans-serif; }
+  #player { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+  ruffle-player { width: 100%; height: 100%; }
+</style>
+<script src="https://unpkg.com/@ruffle-rs/ruffle@0.7.1/ruffle.js"></script>
+</head>
+<body>
+<div id="player"></div>
+<script>
+  // Games need allowScriptAccess (sitelocks read the page URL), which lets the SWF run JS
+  // on this origin — so only SWFs from these hosts load. Add a host here to add a source.
+  const ALLOWED_HOSTS = ['cache.armorgames.com'];
+  let swf = null;
+  try { swf = new URL(new URLSearchParams(location.search).get('swf')); } catch {}
+  const box = document.getElementById('player');
+  if (!swf || swf.protocol !== 'https:' || !ALLOWED_HOSTS.includes(swf.hostname)) {
+    box.textContent = 'No game to load.';
+  } else {
+    const player = window.RufflePlayer.newest().createPlayer();
+    box.appendChild(player);
+    player.ruffle().load({ url: swf.href, allowScriptAccess: true, autoplay: 'on', unmuteOverlay: 'hidden', splashScreen: false });
+  }
+</script>
+</body>
+</html>

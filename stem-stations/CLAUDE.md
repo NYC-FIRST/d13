@@ -10,6 +10,12 @@ Sheet columns: `title, description, url, tags, difficulty, active, screenshot`. 
 
 Two view modes (segmented toggle): "Browse by section" (one section per tag, cards repeat across their tags) and "Filter by tag" (single grid + toggleable tag chips, OR filter). No card icons in this version.
 
+## Play pop-over (hosted games)
+
+A card whose `url` is **relative** (no `http`) opens in an iframe pop-over instead of a new tab. Used for Flash games: `play.html` is a bare Ruffle player — sheet `url` = `play?swf=<https swf url>`, e.g. Interlocked: `play?swf=https://cache.armorgames.com/files/games/interlocked-10591.swf` (the SWF's CDN sends `access-control-allow-origin: *`; the Armor Games page itself can't be framed and is ad-gated).
+
+The player runs with `allowScriptAccess: true` (Interlocked stays a blank white stage without it), so a SWF can run JS on our origin. `play.html` therefore only loads SWFs from hosts in its `ALLOWED_HOSTS` list. A game from a new host needs that host added. Never widen the list to "any https".
+
 ## Community submission form
 
 Floating gradient "+" button (bottom-right) opens a popover form so students/interns/teachers can suggest stations. Submissions POST to a **Google Apps Script Web App** (`submit.gs`, deployed off the same Sheet) which appends a row with `active=FALSE` and emails staff. Wire it up by pasting the deployed `/exec` URL into `SUBMIT_URL` in `stem-stations.html`.

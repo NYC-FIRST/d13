@@ -301,6 +301,9 @@
       font-size: 16px; cursor: pointer; line-height: 1; transition: background 0.15s, color 0.15s;
     }
     .modal-close:hover { background: #e2e8f0; color: var(--text); }
+    #play-modal { align-items: center; }
+    #play-modal .modal { max-width: min(960px, calc((100vh - 120px) * 4 / 3)); padding: 52px 12px 12px; }
+    #play-frame { display: block; width: 100%; aspect-ratio: 4 / 3; border: 0; border-radius: 12px; background: #000; }
     .modal h2 { font-size: 24px; font-weight: 800; letter-spacing: -0.01em; margin-bottom: 6px; }
     .modal-sub { font-size: 14px; color: var(--muted); line-height: 1.5; margin-bottom: 22px; }
 
@@ -415,6 +418,14 @@
     <div id="sections-view"></div>
     <p id="status">Loading stations…</p>
   </main>
+</div>
+
+<!-- Play pop-over: cards with a relative url load here -->
+<div class="modal-backdrop" id="play-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Play">
+    <button class="modal-close" id="play-close" aria-label="Close">✕</button>
+    <iframe id="play-frame" title="Game" allow="autoplay; fullscreen" allowfullscreen></iframe>
+  </div>
 </div>
 
 <!-- Submission modal -->
@@ -570,7 +581,8 @@
     const el = document.createElement(hasUrl ? 'a' : 'div');
     el.className = 'card' + (hasUrl ? '' : ' card-static');
     el.style.setProperty('--cat-color', primary);
-    if (hasUrl){ el.href = item.url; el.target = '_blank'; el.rel = 'noopener'; }
+    // relative url (e.g. play?swf=…) = hosted here → opens in the play pop-over, not a new tab
+    if (hasUrl){ el.href = item.url; if (/^https?:/i.test(item.url)) { el.target = '_blank'; el.rel = 'noopener'; } else el.dataset.popover = ''; }
     const prev = previewSrc(item.screenshot);
     const diffText = diffLabel(item.difficulty);
     const tagPills = item.tags.map(t => {
@@ -845,6 +857,25 @@
     document.getElementById('success-close').addEventListener('click', closeModal);
     modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modal.hidden) closeModal(); });
+
+    // ── Play pop-over ──
+    const play = document.getElementById('play-modal');
+    const playFrame = document.getElementById('play-frame');
+    document.addEventListener('click', e => {
+      const card = e.target.closest('a[data-popover]');
+      if (!card || e.metaKey || e.ctrlKey) return;   // cmd/ctrl-click still opens a tab
+      e.preventDefault();
+      playFrame.src = card.href;
+      play.hidden = false; document.body.style.overflow = 'hidden';
+      requestAnimationFrame(() => play.classList.add('open'));
+    });
+    function closePlay() {
+      play.classList.remove('open'); document.body.style.overflow = '';
+      setTimeout(() => { play.hidden = true; playFrame.src = 'about:blank'; }, 220);   // blank = stop game audio
+    }
+    document.getElementById('play-close').addEventListener('click', closePlay);
+    play.addEventListener('click', e => { if (e.target === play) closePlay(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !play.hidden) closePlay(); });
 
     // ── Tag chips (1–3) ──
     const tagSel = document.getElementById('tag-select');
