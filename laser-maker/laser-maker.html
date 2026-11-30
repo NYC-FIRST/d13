@@ -195,15 +195,6 @@
       <!-- Process / Appearance -->
       <div class="panel">
         <header class="panel-h"><span>Process</span></header>
-        <!-- Image actions (shown for any single image, regardless of process) -->
-        <div id="image-actions" style="display:none;margin-bottom:10px;border-bottom:1px solid var(--rule);padding-bottom:6px">
-          <div class="prop-row">
-            <button class="btn ghost" id="ie-scan" style="flex:1" title="Crop, erase and retune in Sketch to Etch (or double-click the image)">Crop &amp; erase</button>
-          </div>
-          <div class="prop-row">
-            <button class="btn ghost" id="ie-trace" style="flex:1" title="Trace the picture into etch paths">Convert to Vector</button>
-          </div>
-        </div>
         <!-- Process type selector -->
         <div class="prop-row">
           <label class="prop-label">Type</label>
@@ -221,6 +212,14 @@
               <li class="custom-select-option" data-value="__mixed__" hidden>Mixed</li>
             </ul>
           </div>
+        </div>
+
+        <!-- Image actions (shown for any single image, regardless of process) -->
+        <div id="image-actions" class="prop-row" style="display:none">
+          <button class="btn special" id="ie-trace" style="flex:1" title="Trace the picture into etch paths">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 13C5 13 5 3 8 3s3 10 6 10"/><rect x="1" y="12" width="2" height="2" fill="currentColor"/><rect x="13" y="12" width="2" height="2" fill="currentColor"/></svg>
+            Convert to Vector
+          </button>
         </div>
 
         <!-- Free / full appearance controls -->

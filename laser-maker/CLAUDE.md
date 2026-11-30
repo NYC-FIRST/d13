@@ -177,7 +177,7 @@ Even-odd is right for etch (holes read as see-through) but wrong for a **cut**: 
 | `image-etch-panel.js` | Raster Etch inspector controls + live preview + bake-to-`etchHref` + Trace to vector (imagetracerjs → paths) |
 | `etch-controls.js` | `ETCH_CONTROLS` list + `mountEtchControls()` — the single definition of the Raster Etch controls, shared by the inspector and the Sketch to Etch kiosk |
 | `scan-process.js` | Pure (no-DOM) pixel helpers: `flatten` (even light), `otsu`, `components`, `despeckle`, `autoParams` (etch Auto), `detectLogo`, `frameDiff`/`iou` (steadiness). Self-check: `node --no-warnings laser-maker/tools/scan-check.mjs` |
-| `sketch-kiosk.js` | Sketch to Etch webcam kiosk (topbar button / double-click an image / inspector "Edit in Sketch to Etch"). See "Sketch to Etch" below |
+| `sketch-kiosk.js` | Sketch to Etch webcam kiosk (topbar button / double-click an image). See "Sketch to Etch" below |
 | `progress.js` | Reusable global progress bar (singleton). `show/update/done/hide` + `raf()` yield helper. See "Progress Bar" below |
 | `convert-to-vector.js` | One "Convert to Vector" command (right-click, ⌘⇧O) dispatching by selection: text → `outlineTextToVector()` (text-panel.js, exact font outlines), single image → `traceImageToVector()` (image-etch-panel.js, approximate pixel trace). Inspector buttons call their engine directly |
 

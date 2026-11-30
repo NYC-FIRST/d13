@@ -11,7 +11,7 @@
 //   Done    image shape: href = the CROPPED photo only (crop baked in; the
 //           full photo is never stored), attrs.etch = params, attrs.scan =
 //           { crop, ops } in href px so it can be reopened to re-erase/retune
-//           (double-click an image, or "Crop & erase").
+//           (double-click an image).
 //
 // Erase ops are an OUTPUT mask in the etch pipeline (scanEraser): erased pixels
 // come out white and nothing else changes, so erasing never grows black and
@@ -780,10 +780,6 @@ new ResizeObserver(() => { if (!K.backdrop.hidden) resize(); }).observe(K.stage)
 
 // ---- Wiring ----
 $('sketch-btn').addEventListener('click', () => openKiosk());
-$('ie-scan').addEventListener('click', () => {
-  const s = store.get();
-  if (s.selection.length === 1) openKiosk(s.selection[0]);
-});
 window.addEventListener('lm-edit-scan', e => openKiosk(e.detail));   // double-click an image (select.js)
 
 K.kiosk.querySelectorAll('[data-ktool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.ktool)));
