@@ -73,7 +73,6 @@ const fontSearch   = document.getElementById('font-search');
 const fontList     = document.getElementById('font-list');
 const uploadBtn      = document.getElementById('upload-font-btn');
 const uploadInput    = document.getElementById('upload-font-input');
-const convertBtn     = document.getElementById('convert-to-path-btn');
 
 let observer = null;
 let syncing = false;
@@ -631,69 +630,25 @@ async function buildTextOutline(sh) {
       : { id: groupId, type: 'group', textOutline: true, name: sh.name + ' outline', children, clipRect, visible: sh.visible, locked: sh.locked, rotation: sh.rotation || 0, _bbox: null };
 }
 
-// Recursively convert every text descendant to outlines, preserving group
-// structure so each former text box becomes its own selectable subgroup with
-// editable glyph children. Returns a replacement shape, or null if unchanged.
-async function convertTree(sh) {
+// Convert to Vector, TEXT engine — exact glyph outlines from the font file.
+// Recursively converts every text descendant, preserving group structure so
+// each former text box becomes its own selectable subgroup with editable glyph
+// children. Non-text children (e.g. images) are kept as-is. Returns a
+// replacement shape, or null if `sh` holds no text.
+// Dispatched by convert-to-vector.js; see there for the image engine.
+async function outlineText(sh) {
   if (sh.type === 'text') return await buildTextOutline(sh);
   if (sh.type === 'group') {
     let changed = false;
     const children = [];
     for (const c of sh.children) {
-      const rep = await convertTree(c);
+      const rep = await outlineText(c);
       if (rep) { children.push(rep); changed = true; }
       else children.push(c);
     }
     return changed ? { ...sh, children, _bbox: null } : null;
   }
   return null;
-}
-
-function hasTextDeep(sh) {
-  return sh?.type === 'text' || (sh?.type === 'group' && sh.children.some(hasTextDeep));
-}
-
-// Replace a shape by id anywhere in the tree (top-level or nested in a group).
-function replaceById(shapes, id, newShape) {
-  const i = shapes.findIndex(x => x.id === id);
-  if (i >= 0) { shapes.splice(i, 1, newShape); return true; }
-  for (const sh of shapes) {
-    if (sh.type === 'group' && replaceById(sh.children, id, newShape)) return true;
-  }
-  return false;
-}
-
-// Convert to Vector, TEXT engine — exact glyph outlines from the font file.
-// Dispatched by convert-to-vector.js; see there for the image engine.
-async function outlineTextToVector() {
-  if (!fontkit) { toast('Font engine not loaded yet — try again'); return; }
-
-  const roots = store.get().selection.map(id => store.findShape(id)).filter(Boolean);
-  if (!roots.some(hasTextDeep)) return;
-
-  convertBtn.disabled = true;
-  convertBtn.textContent = 'Converting…';
-  try {
-    const reps = [];
-    for (const root of roots) {
-      const rep = await convertTree(root);
-      if (rep) reps.push({ oldId: root.id, rep });
-    }
-    if (!reps.length) { toast('Nothing to convert — try a different font'); return; }
-
-    store.commit(st => {
-      for (const { oldId, rep } of reps) replaceById(st.shapes, oldId, rep);
-      st.selection = reps.map(r => r.rep.id);
-    }, 'convert-text');
-
-    toast('Converted to vector');
-  } catch (err) {
-    console.error('Convert to vector (text) failed:', err);
-    toast('Conversion failed — ' + err.message);
-  } finally {
-    convertBtn.disabled = false;
-    convertBtn.textContent = 'Convert to Vector';
-  }
 }
 
 // ---- Sync from store ----
@@ -760,7 +715,6 @@ uploadInput.addEventListener('change', () => {
   uploadInput.value = '';
 });
 
-convertBtn.addEventListener('click', outlineTextToVector);
 
 // ---- Bunny Fonts catalog ----
 
@@ -811,4 +765,4 @@ async function loadBunnyFontList() {
 store.subscribe(syncFromStore);
 loadBunnyFontList();
 
-export { fetchFontBuffer, fontkit, outlineTextToVector };
+export { fetchFontBuffer, fontkit, outlineText };

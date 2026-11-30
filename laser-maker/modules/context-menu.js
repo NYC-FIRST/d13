@@ -3,7 +3,7 @@
 // =============================================================================
 import { doCopy, doCut, doPaste, doPasteInPlace, canPaste } from './keys.js';
 import { groupSelected, ungroupSelected } from './group.js';
-import { convertToVector, vectorKind } from './convert-to-vector.js';
+import { convertToVector, canConvertToVector } from './convert-to-vector.js';
 import { hitShape } from './select.js';
 import { store } from './state.js';
 import { showToast, selectionBBox } from './toast.js';
@@ -54,7 +54,7 @@ function _open(e) {
   _pasteIP.disabled = !canPaste();
   _group  .disabled = sel.length < 2;
   _ungroup.disabled = !hasGroup;
-  _convert.disabled = !vectorKind();
+  _convert.disabled = !canConvertToVector();
   _convert.querySelector('.ctx-shortcut').textContent = mod + '⇧O';
 
   _menu.hidden = false;

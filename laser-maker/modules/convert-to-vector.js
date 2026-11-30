@@ -1,37 +1,98 @@
 // =============================================================================
 // convert-to-vector.js — one "Convert to Vector" command, two engines.
 //
-// Students see a single name everywhere (right-click menu, ⌘⇧O, inspector
-// buttons). Which engine runs depends on what is selected:
+// Students see a single name everywhere (right-click menu, ⌘⇧O, the Text
+// panel button, the Process panel button). Every entry point calls
+// convertToVector(), which converts EVERYTHING convertible in the selection —
+// including shapes nested inside selected groups — each with its own engine:
 //
-//   TEXT  → outlineTextToVector()  (text-panel.js)
+//   TEXT  → outlineText(shape)   (text-panel.js)
 //           Exact: reads the glyph outlines straight from the font file.
 //           Same as Illustrator "Create Outlines".
 //
-//   IMAGE → traceImageToVector()   (image-etch-panel.js)
+//   IMAGE → traceImage(shape)    (image-etch-panel.js)
 //           Approximate: traces the pixels (imagetracerjs) into Etch paths.
 //           Same as Illustrator "Image Trace".
 //
-// Text wins when a selection holds both; the image trace only runs on a
-// single selected image.
+// Both engines only BUILD a replacement shape; this module swaps them all
+// into the document in a single commit, so one ⌘Z undoes the whole convert.
 // =============================================================================
 import { store } from './state.js';
-import { outlineTextToVector } from './text-panel.js';
-import { traceImageToVector } from './image-etch-panel.js';
+import { toast } from './toast.js';
+import { outlineText } from './text-panel.js';
+import { traceImage } from './image-etch-panel.js';
 
-const isText  = sh => sh?.type === 'text' || (sh?.type === 'group' && sh.children.some(isText));
-const isImage = sh => sh?.type === 'image';
+const hasText = sh => sh?.type === 'text' || (sh?.type === 'group' && sh.children.some(hasText));
 
-// 'text' | 'image' | null — which engine Convert to Vector would use now.
-export function vectorKind() {
+// Every image in a shape: itself, or any depth inside a group.
+const imagesIn = sh => sh?.type === 'image' ? [sh]
+                     : sh?.type === 'group' ? sh.children.flatMap(imagesIn) : [];
+
+// Replace a shape by id anywhere in the tree (top-level or nested in a group).
+function replaceById(shapes, id, rep) {
+  const i = shapes.findIndex(x => x.id === id);
+  if (i >= 0) { shapes.splice(i, 1, rep); return true; }
+  return shapes.some(sh => sh.type === 'group' && replaceById(sh.children, id, rep));
+}
+
+export function canConvertToVector() {
   const shapes = store.selectedShapes();
-  if (shapes.some(isText)) return 'text';
-  if (shapes.length === 1 && isImage(shapes[0])) return 'image';
-  return null;
+  return shapes.some(hasText) || shapes.some(sh => imagesIn(sh).length > 0);
 }
 
-export function convertToVector() {
-  const kind = vectorKind();
-  if (kind === 'text')  outlineTextToVector();
-  if (kind === 'image') traceImageToVector();
+let busy = false;
+
+export async function convertToVector() {
+  if (busy) return;
+  const sel    = store.get().selection.slice();
+  const roots  = store.selectedShapes();
+  const images = roots.flatMap(imagesIn);
+  if (!roots.some(hasText) && !images.length) return;
+
+  busy = true;
+  try {
+    // 1. Build every replacement first (slow: font loads, pixel traces).
+    const swaps = [];                                   // { oldId, rep }
+    let texts = 0, traced = 0, failed = 0;
+
+    if (roots.some(hasText)) toast('Converting text…');
+    for (const root of roots) {
+      // A group's replacement keeps its id and still holds its original image
+      // objects, so the image swaps below find them by id afterwards.
+      const rep = await outlineText(root);
+      if (rep) { swaps.push({ oldId: root.id, rep }); texts++; }
+    }
+
+    for (const [i, img] of images.entries()) {
+      toast(images.length > 1 ? `Tracing image ${i + 1} of ${images.length}…` : 'Tracing…');
+      try {
+        const rep = await traceImage(img);
+        if (rep) { swaps.push({ oldId: img.id, rep }); traced++; }
+      } catch (err) {
+        console.error('Convert to vector (image) failed:', err);
+        failed++;
+      }
+    }
+
+    if (!swaps.length) { toast(failed ? 'Trace failed' : 'Nothing to convert'); return; }
+
+    // 2. Apply them all in one commit (text swaps first — see note above).
+    const newId = new Map(swaps.map(s => [s.oldId, s.rep.id]));
+    store.commit(st => {
+      for (const { oldId, rep } of swaps) replaceById(st.shapes, oldId, rep);
+      st.selection = sel.map(id => newId.get(id) ?? id);
+    }, 'convert-to-vector');
+
+    const done = [texts && `${texts} text`, traced && `${traced} image${traced > 1 ? 's' : ''}`].filter(Boolean);
+    toast(`Converted ${done.join(' + ')} to vector` + (failed ? ` — ${failed} image${failed > 1 ? 's' : ''} failed` : ''));
+  } catch (err) {
+    console.error('Convert to vector failed:', err);
+    toast('Conversion failed — ' + err.message);
+  } finally {
+    busy = false;
+  }
 }
+
+// Inspector buttons — same command as the right-click menu and ⌘⇧O.
+document.getElementById('convert-to-path-btn').addEventListener('click', convertToVector);  // Text panel
+document.getElementById('ie-trace').addEventListener('click', convertToVector);             // Process panel

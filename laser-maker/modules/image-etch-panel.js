@@ -168,120 +168,100 @@ function subpathsToRegions(subs) {
   return [...groups.values()].map(ds => ds.join(' '));
 }
 
-// Trace works on any single image (any process) — the two-color trace binarizes
-// regardless, and it reads etchHref if present else the raw href.
-function selectedImage() {
-  const s = store.get();
-  if (s.selection.length !== 1) return null;
-  const sh = store.findShape(s.selection[0]);
-  return (sh && sh.type === 'image') ? sh : null;
-}
-
 // Convert to Vector, IMAGE engine — approximate pixel trace (imagetracerjs).
+// Works on any image (any process): the two-color trace binarizes regardless,
+// and it reads etchHref if present else the raw href. Returns the shape that
+// replaces `sh` (a bare path, or a group of region paths), or null when nothing
+// dark was found. Throws if the tracer is missing or the image won't load.
 // Dispatched by convert-to-vector.js; see there for the text engine.
-export function traceImageToVector() {
-  const sh = selectedImage();
-  if (!sh) return;
-  if (typeof ImageTracer === 'undefined') { toast('Tracer not loaded'); return; }
+export async function traceImage(sh) {
+  if (typeof ImageTracer === 'undefined') throw new Error('Tracer not loaded');
   const src = sh.attrs.etchHref || sh.attrs.href;
-  if (!src) return;
-  toast('Tracing…');
+  if (!src) return null;
+  const img = await loadImage(src);
+  // Draw the processed image to a (possibly downscaled) canvas → ImageData.
+  let tw = img.naturalWidth || 1, th = img.naturalHeight || 1;
+  if (Math.max(tw, th) > TRACE_MAX) {
+    const k = TRACE_MAX / Math.max(tw, th);
+    tw = Math.max(1, Math.round(tw * k));
+    th = Math.max(1, Math.round(th * k));
+  }
+  const cv = document.createElement('canvas');
+  cv.width = tw; cv.height = th;
+  const ctx = cv.getContext('2d');
+  // Flatten transparency onto white — else transparent pixels read as
+  // RGB(0,0,0) and the tracer paints the whole background solid black.
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, tw, th);
+  ctx.drawImage(img, 0, 0, tw, th);
+  const imgData = ctx.getImageData(0, 0, tw, th);
 
-  loadImage(src).then(async img => {
-    // Draw the processed image to a (possibly downscaled) canvas → ImageData.
-    let tw = img.naturalWidth || 1, th = img.naturalHeight || 1;
-    if (Math.max(tw, th) > TRACE_MAX) {
-      const k = TRACE_MAX / Math.max(tw, th);
-      tw = Math.max(1, Math.round(tw * k));
-      th = Math.max(1, Math.round(th * k));
-    }
-    const cv = document.createElement('canvas');
-    cv.width = tw; cv.height = th;
-    const ctx = cv.getContext('2d');
-    // Flatten transparency onto white — else transparent pixels read as
-    // RGB(0,0,0) and the tracer paints the whole background solid black.
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, tw, th);
-    ctx.drawImage(img, 0, 0, tw, th);
-    const imgData = ctx.getImageData(0, 0, tw, th);
-
-    // Trace runs on the baked etch image, which is opaque (and may be
-    // inverted, turning the transparent region dark). Re-derive the alpha
-    // mask from the ORIGINAL png and force originally-transparent pixels to
-    // white so they trace as droppable background, never as a black object.
-    const origSrc = sh.attrs.href;
-    if (origSrc) {
-      const oimg = await loadImage(origSrc).catch(() => null);
-      if (oimg) {
-        const oc = document.createElement('canvas');
-        oc.width = tw; oc.height = th;
-        const octx = oc.getContext('2d');
-        octx.drawImage(oimg, 0, 0, tw, th);
-        const alpha = octx.getImageData(0, 0, tw, th).data;
-        const d = imgData.data;
-        for (let i = 3; i < alpha.length; i += 4) {
-          if (alpha[i] < 128) { d[i - 3] = d[i - 2] = d[i - 1] = 255; }
-        }
+  // Trace runs on the baked etch image, which is opaque (and may be
+  // inverted, turning the transparent region dark). Re-derive the alpha
+  // mask from the ORIGINAL png and force originally-transparent pixels to
+  // white so they trace as droppable background, never as a black object.
+  const origSrc = sh.attrs.href;
+  if (origSrc) {
+    const oimg = await loadImage(origSrc).catch(() => null);
+    if (oimg) {
+      const oc = document.createElement('canvas');
+      oc.width = tw; oc.height = th;
+      const octx = oc.getContext('2d');
+      octx.drawImage(oimg, 0, 0, tw, th);
+      const alpha = octx.getImageData(0, 0, tw, th).data;
+      const d = imgData.data;
+      for (let i = 3; i < alpha.length; i += 4) {
+        if (alpha[i] < 128) { d[i - 3] = d[i - 2] = d[i - 1] = 255; }
       }
     }
+  }
 
-    // Two-color (black/white) trace — matches the binarized etch look.
-    const opts = {
-      pal: [{ r: 0, g: 0, b: 0, a: 255 }, { r: 255, g: 255, b: 255, a: 255 }],
-      ltres: 1, qtres: 1, pathomit: 8, rightangleenhance: true,
-      strokewidth: 0, linefilter: false, scale: 1, roundcoords: 2,
-      viewbox: false, desc: false, blurradius: 0,
-    };
-    const svgStr = ImageTracer.imagedataToSVG(imgData, opts);
+  // Two-color (black/white) trace — matches the binarized etch look.
+  const opts = {
+    pal: [{ r: 0, g: 0, b: 0, a: 255 }, { r: 255, g: 255, b: 255, a: 255 }],
+    ltres: 1, qtres: 1, pathomit: 8, rightangleenhance: true,
+    strokewidth: 0, linefilter: false, scale: 1, roundcoords: 2,
+    viewbox: false, desc: false, blurradius: 0,
+  };
+  const svgStr = ImageTracer.imagedataToSVG(imgData, opts);
 
-    // Map traced (canvas px) → artboard coords: scale to the image's displayed
-    // w/h, offset by its position, and carry any image rotation.
-    const sx = sh.attrs.w / tw, sy = sh.attrs.h / th;
-    let m = [sx, 0, 0, sy, sh.attrs.x, sh.attrs.y];
-    if (sh.rotation) {
-      const cx = sh.attrs.x + sh.attrs.w / 2, cy = sh.attrs.y + sh.attrs.h / 2;
-      const a = sh.rotation * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
-      m = mulMat([cos, sin, -sin, cos, cx - cx*cos + cy*sin, cy - cx*sin - cy*cos], m);
-    }
+  // Map traced (canvas px) → artboard coords: scale to the image's displayed
+  // w/h, offset by its position, and carry any image rotation.
+  const sx = sh.attrs.w / tw, sy = sh.attrs.h / th;
+  let m = [sx, 0, 0, sy, sh.attrs.x, sh.attrs.y];
+  if (sh.rotation) {
+    const cx = sh.attrs.x + sh.attrs.w / 2, cy = sh.attrs.y + sh.attrs.h / 2;
+    const a = sh.rotation * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
+    m = mulMat([cos, sin, -sin, cos, cx - cx*cos + cy*sin, cy - cx*sin - cy*cos], m);
+  }
 
-    // Keep only the dark regions; drop the near-white background paths.
-    const doc = new DOMParser().parseFromString(svgStr, 'image/svg+xml');
-    const paths = [...doc.querySelectorAll('path')].filter(p => {
-      const rgb = (p.getAttribute('fill') || '').match(/\d+/g);
-      if (!rgb) return true;
-      const lum = (+rgb[0]) * 0.299 + (+rgb[1]) * 0.587 + (+rgb[2]) * 0.114;
-      return lum < 128;
-    }).map(p => applyMatrixToD(p.getAttribute('d'), m)).filter(Boolean);
+  // Keep only the dark regions; drop the near-white background paths.
+  const doc = new DOMParser().parseFromString(svgStr, 'image/svg+xml');
+  const paths = [...doc.querySelectorAll('path')].filter(p => {
+    const rgb = (p.getAttribute('fill') || '').match(/\d+/g);
+    if (!rgb) return true;
+    const lum = (+rgb[0]) * 0.299 + (+rgb[1]) * 0.587 + (+rgb[2]) * 0.114;
+    return lum < 128;
+  }).map(p => applyMatrixToD(p.getAttribute('d'), m)).filter(Boolean);
 
-    // Break the one compound path into separate selectable regions, each
-    // keeping its holes so line art doesn't fill solid black.
-    const regions = subpathsToRegions(paths.flatMap(splitSubpaths));
+  // Break the one compound path into separate selectable regions, each
+  // keeping its holes so line art doesn't fill solid black.
+  const regions = subpathsToRegions(paths.flatMap(splitSubpaths));
 
-    if (!regions.length) { toast('Nothing to trace'); return; }
+  if (!regions.length) return null;
 
-    const base = { fill: '#000000', stroke: 'none', strokeWidth: 1,
-                   processType: 'etch', visible: true, locked: false, rotation: 0 };
-    let n = 0;
-    const children = regions.map(d => ({
-      id: uid('tp'), type: 'path', name: `Path ${++n}`,
-      attrs: { d, fillRule: 'evenodd' }, ...base,
-    }));
-    const replacement = children.length === 1
-      ? { ...children[0], name: sh.name }
-      : { id: uid('tg'), type: 'group', name: sh.name || 'Traced Image',
-          children, visible: true, locked: false, rotation: 0 };
-
-    store.commit(st => {
-      const idx = st.shapes.findIndex(s => s.id === sh.id);
-      if (idx < 0) return;
-      st.shapes.splice(idx, 1, replacement);
-      st.selection = [replacement.id];
-    }, 'trace-image');
-    toast(`Traced to ${regions.length} path${regions.length > 1 ? 's' : ''}`);
-  }).catch(() => toast('Trace failed'));
+  const base = { fill: '#000000', stroke: 'none', strokeWidth: 1,
+                 processType: 'etch', visible: true, locked: false, rotation: 0 };
+  let n = 0;
+  const children = regions.map(d => ({
+    id: uid('tp'), type: 'path', name: `Path ${++n}`,
+    attrs: { d, fillRule: 'evenodd' }, ...base,
+  }));
+  return children.length === 1
+    ? { ...children[0], name: sh.name }
+    : { id: uid('tg'), type: 'group', name: sh.name || 'Traced Image',
+        children, visible: true, locked: false, rotation: 0 };
 }
-
-$('ie-trace').addEventListener('click', traceImageToVector);
 
 // -------- Sync + bake watcher --------
 let _shownSig = null;
