@@ -695,6 +695,14 @@
     const status = document.getElementById('status');
     try {
       ITEMS = toItems(await loadCSV());
+      // TODO(stem-stations): temporary hardcode — add Interlocked to the Google Sheet, then delete this block.
+      // Skipped automatically once the Sheet has a row titled "Interlocked".
+      if (!ITEMS.some(i => i.title === 'Interlocked')) ITEMS.push({
+        title: 'Interlocked',
+        description: 'Spin, slide, and pull apart 3D wooden puzzles. Figure out how the interlocking pieces fit and free them one by one!',
+        url: 'play?swf=https://cache.armorgames.com/files/games/interlocked-10591.swf',
+        tags: ['3D Design'], difficulty: ['Beginner', 'Intermediate'], screenshot: ''
+      });
     } catch (e) {
       status.textContent = 'Could not load stations. Please try again later.';
       return;
