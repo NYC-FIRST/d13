@@ -7,7 +7,7 @@ import { artboard } from './artboard.js';
 import { deepClone, deepCloneWithNewIds, inToPx } from './utils.js';
 import { nudgeShape } from './select.js';
 import { groupSelected, ungroupSelected } from './group.js';
-import { convertTextToPath } from './text-panel.js';
+import { convertToVector } from './convert-to-vector.js';
 import { showToast, selectionBBox } from './toast.js';
 
 let clipboard = [];
@@ -165,8 +165,8 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  // Convert to Path (Cmd/Ctrl+Shift+O — matches Illustrator "Create Outlines")
-  if ((e.metaKey || e.ctrlKey) && e.shiftKey && key === 'o') { e.preventDefault(); convertTextToPath(); return; }
+  // Convert to Vector (Cmd/Ctrl+Shift+O) — text → outlines, image → trace. See convert-to-vector.js
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && key === 'o') { e.preventDefault(); convertToVector(); return; }
 
   // Undo / Redo
   if ((e.metaKey || e.ctrlKey) && key === 'z' && !e.shiftKey) { e.preventDefault(); store.undo(); return; }

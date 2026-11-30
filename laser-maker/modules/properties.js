@@ -405,7 +405,7 @@ function syncFromState() {
   }
   if (onlyImages) _ensureImageEtch(sel);
 
-  // "Convert to vector" — available for any single image, any process.
+  // "Convert to Vector" (image engine) — any single image, any process.
   if (imageActions) imageActions.style.display =
     (sel.length === 1 && sel[0].type === 'image') ? '' : 'none';
 

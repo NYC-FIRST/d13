@@ -141,7 +141,7 @@ Stored as `type: 'image'`, base64 `href`, drag-to-drop or Import Image button. E
 
 #### Trace to Vector — decomposition & selectability
 
-ImageTracer emits **one `<path>` per palette color**, so all dark pixels land in a single compound `d`. `traceSelected()` in `image-etch-panel.js` decomposes that into **selectable region paths**:
+ImageTracer emits **one `<path>` per palette color**, so all dark pixels land in a single compound `d`. `traceImageToVector()` in `image-etch-panel.js` decomposes that into **selectable region paths**:
 
 1. `splitSubpaths(d)` — split the transformed (all-absolute) `d` on each `M` boundary into one string per contour.
 2. `subpathsToRegions(subs)` — build a `parent` map by **bbox containment** (via paper.js `.area`/`.bounds`: smallest-area region whose bbox contains each contour), then **walk every contour to its top-level ancestor and union each connected nest into ONE even-odd compound `d`**. Correctness comes from even-odd itself — a point fills iff it's inside an **odd number of contours**, so holes, islands-in-holes, and holes-in-islands all resolve by crossing count at any depth. No depth-parity or direct-child bookkeeping (that older approach flipped a hole to a filled region on any bbox misnest → black-on-black).
@@ -179,6 +179,7 @@ Even-odd is right for etch (holes read as see-through) but wrong for a **cut**: 
 | `scan-process.js` | Pure (no-DOM) pixel helpers: `flatten` (even light), `otsu`, `components`, `despeckle`, `autoParams` (etch Auto), `detectLogo`, `frameDiff`/`iou` (steadiness). Self-check: `node --no-warnings laser-maker/tools/scan-check.mjs` |
 | `sketch-kiosk.js` | Sketch to Etch webcam kiosk (topbar button / double-click an image / inspector "Edit in Sketch to Etch"). See "Sketch to Etch" below |
 | `progress.js` | Reusable global progress bar (singleton). `show/update/done/hide` + `raf()` yield helper. See "Progress Bar" below |
+| `convert-to-vector.js` | One "Convert to Vector" command (right-click, ⌘⇧O) dispatching by selection: text → `outlineTextToVector()` (text-panel.js, exact font outlines), single image → `traceImageToVector()` (image-etch-panel.js, approximate pixel trace). Inspector buttons call their engine directly |
 
 ### Sketch to Etch (webcam kiosk)
 

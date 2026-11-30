@@ -663,7 +663,9 @@ function replaceById(shapes, id, newShape) {
   return false;
 }
 
-async function convertTextToPath() {
+// Convert to Vector, TEXT engine — exact glyph outlines from the font file.
+// Dispatched by convert-to-vector.js; see there for the image engine.
+async function outlineTextToVector() {
   if (!fontkit) { toast('Font engine not loaded yet — try again'); return; }
 
   const roots = store.get().selection.map(id => store.findShape(id)).filter(Boolean);
@@ -684,13 +686,13 @@ async function convertTextToPath() {
       st.selection = reps.map(r => r.rep.id);
     }, 'convert-text');
 
-    toast('Converted to path');
+    toast('Converted to vector');
   } catch (err) {
-    console.error('Convert to path failed:', err);
+    console.error('Convert to vector (text) failed:', err);
     toast('Conversion failed — ' + err.message);
   } finally {
     convertBtn.disabled = false;
-    convertBtn.textContent = 'Convert to Path';
+    convertBtn.textContent = 'Convert to Vector';
   }
 }
 
@@ -758,7 +760,7 @@ uploadInput.addEventListener('change', () => {
   uploadInput.value = '';
 });
 
-convertBtn.addEventListener('click', convertTextToPath);
+convertBtn.addEventListener('click', outlineTextToVector);
 
 // ---- Bunny Fonts catalog ----
 
@@ -809,4 +811,4 @@ async function loadBunnyFontList() {
 store.subscribe(syncFromStore);
 loadBunnyFontList();
 
-export { fetchFontBuffer, fontkit, convertTextToPath };
+export { fetchFontBuffer, fontkit, outlineTextToVector };

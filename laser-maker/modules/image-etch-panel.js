@@ -177,7 +177,9 @@ function selectedImage() {
   return (sh && sh.type === 'image') ? sh : null;
 }
 
-function traceSelected() {
+// Convert to Vector, IMAGE engine — approximate pixel trace (imagetracerjs).
+// Dispatched by convert-to-vector.js; see there for the text engine.
+export function traceImageToVector() {
   const sh = selectedImage();
   if (!sh) return;
   if (typeof ImageTracer === 'undefined') { toast('Tracer not loaded'); return; }
@@ -279,7 +281,7 @@ function traceSelected() {
   }).catch(() => toast('Trace failed'));
 }
 
-$('ie-trace').addEventListener('click', traceSelected);
+$('ie-trace').addEventListener('click', traceImageToVector);
 
 // -------- Sync + bake watcher --------
 let _shownSig = null;

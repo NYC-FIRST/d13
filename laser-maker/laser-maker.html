@@ -201,7 +201,7 @@
             <button class="btn ghost" id="ie-scan" style="flex:1" title="Crop, erase and retune in Sketch to Etch (or double-click the image)">Crop &amp; erase</button>
           </div>
           <div class="prop-row">
-            <button class="btn ghost" id="ie-trace" style="flex:1">Convert to vector</button>
+            <button class="btn ghost" id="ie-trace" style="flex:1" title="Trace the picture into etch paths">Convert to Vector</button>
           </div>
         </div>
         <!-- Process type selector -->
@@ -461,10 +461,10 @@
         </div>
       </div>
 
-      <!-- Convert to Path (shown when selection contains text — single, multiple, or grouped) -->
+      <!-- Convert to Vector, text engine (shown when selection contains text). Image engine button is #ie-trace. -->
       <div class="panel" id="convert-panel" style="display:none">
         <div class="prop-row">
-          <button class="btn ghost" id="convert-to-path-btn" style="flex:1">Convert to Path</button>
+          <button class="btn ghost" id="convert-to-path-btn" style="flex:1" title="Turn the letters into shapes (outlines)">Convert to Vector</button>
         </div>
       </div>
 
@@ -767,7 +767,7 @@
     <button class="ctx-item" data-action="group"><span>Group</span><span class="ctx-shortcut"></span></button>
     <button class="ctx-item" data-action="ungroup"><span>Ungroup</span><span class="ctx-shortcut"></span></button>
     <div class="ctx-sep"></div>
-    <button class="ctx-item" data-action="convert-path"><span>Convert to Path</span><span class="ctx-shortcut"></span></button>
+    <button class="ctx-item" data-action="convert-vector"><span>Convert to Vector</span><span class="ctx-shortcut"></span></button>
   </div>
 
   <script type="module" src="./app.js"></script>
