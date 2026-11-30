@@ -301,9 +301,11 @@
       font-size: 16px; cursor: pointer; line-height: 1; transition: background 0.15s, color 0.15s;
     }
     .modal-close:hover { background: #e2e8f0; color: var(--text); }
-    #play-modal { align-items: center; }
-    #play-modal .modal { max-width: min(960px, calc((100vh - 120px) * 4 / 3)); padding: 52px 12px 12px; }
-    #play-frame { display: block; width: 100%; aspect-ratio: 4 / 3; border: 0; border-radius: 12px; background: #000; }
+    /* game pop-over fills the window; Ruffle letterboxes the game inside */
+    #play-modal { padding: 12px; overflow: hidden; }
+    #play-modal .modal { max-width: none; height: calc(100dvh - 24px); padding: 48px 8px 8px; display: flex; }
+    #play-modal .modal-close { top: 8px; right: 8px; }
+    #play-frame { flex: 1; min-width: 0; border: 0; border-radius: 14px; background: #000; }
     .modal h2 { font-size: 24px; font-weight: 800; letter-spacing: -0.01em; margin-bottom: 6px; }
     .modal-sub { font-size: 14px; color: var(--muted); line-height: 1.5; margin-bottom: 22px; }
 
