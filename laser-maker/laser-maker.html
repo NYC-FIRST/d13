@@ -427,6 +427,13 @@
       <!-- Text (shown when text selected or text tool active) -->
       <div class="panel" id="text-panel" style="display:none">
         <header class="panel-h"><span>Text</span></header>
+        <!-- Convert to Vector, text engine (single text selected). Matches image #ie-trace. -->
+        <div id="convert-panel" class="prop-row" style="display:none">
+          <button class="btn special" id="convert-to-path-btn" style="flex:1" title="Turn the letters into shapes (outlines)">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 13C5 13 5 3 8 3s3 10 6 10"/><rect x="1" y="12" width="2" height="2" fill="currentColor"/><rect x="13" y="12" width="2" height="2" fill="currentColor"/></svg>
+            Convert to Vector
+          </button>
+        </div>
         <div class="prop-row">
           <label class="prop-label">Size</label>
           <div class="numeric">
@@ -457,13 +464,6 @@
         <div class="prop-row" style="margin-top:6px">
           <label class="btn ghost" id="upload-font-btn" for="upload-font-input" style="flex:1;cursor:pointer;text-align:center">Upload Font</label>
           <input type="file" id="upload-font-input" accept=".ttf,.otf,.woff,.woff2" style="position:absolute;width:0;height:0;opacity:0;pointer-events:none" />
-        </div>
-      </div>
-
-      <!-- Convert to Vector, text engine (shown when selection contains text). Image engine button is #ie-trace. -->
-      <div class="panel" id="convert-panel" style="display:none">
-        <div class="prop-row">
-          <button class="btn ghost" id="convert-to-path-btn" style="flex:1" title="Turn the letters into shapes (outlines)">Convert to Vector</button>
         </div>
       </div>
 
