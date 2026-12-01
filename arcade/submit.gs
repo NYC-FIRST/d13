@@ -19,7 +19,7 @@
  * RECIPIENT (sc-d13-accounts@), not the executing account.
  *
  * The form POSTs FormData. Every submission is appended as active=false with
- * id / d13_url / session BLANK (staff fill those during the D13 re-host, then
+ * d13_url auto-frozen (freezeUrl) and id / session BLANK (staff fill those, then
  * tick active to publish) and emails STAFF_EMAIL.
  */
 
@@ -61,12 +61,43 @@ function doPost(e) {
     // Column order must match the header exactly:
     // id, game_title, student_name, grade, student_url, d13_url, submitted_at, session, active, screenshot, mkcd_url
     // Blanks = staff-filled (id/d13_url/session). active: boolean false → unchecked box.
-    sheet.appendRow(['', title, student, grade, studentUrl, '', submittedAt, '', false, screenshot, mkcdUrl]);
+    sheet.appendRow(['', title, student, grade, studentUrl, freezeUrl(studentUrl), submittedAt, '', false, screenshot, mkcdUrl]);
 
     notify(title, student, grade, studentUrl, screenshot, mkcdUrl);
     return json({ ok: true });
   } catch (err) {
     return json({ ok: false, error: String(err) });
+  }
+}
+
+// Freeze a student share link into an immutable snapshot URL. A persistent
+// share (arcade.makecode.com/S12345-…) follows the student's later edits; the
+// public API resolves it to the current snapshot (_xxxx), which never changes.
+// Replaces the manual "import .mkcd into the D13 account" step.
+// Returns '' if the link isn't a MakeCode share or the API call fails.
+function freezeUrl(url) {
+  var m = /makecode\.com\/(_[A-Za-z0-9]+|S[\d-]+)/.exec(url || '');
+  if (!m) return '';
+  try {
+    var res = UrlFetchApp.fetch('https://makecode.com/api/' + m[1], { muteHttpExceptions: true });
+    var sid = res.getResponseCode() === 200 && JSON.parse(res.getContentText()).shortid;
+    return sid ? 'https://arcade.makecode.com/' + sid : '';
+  } catch (err) {
+    return '';
+  }
+}
+
+// Backfill: run once from the Apps Script editor (▶ freezeAll). Fills every
+// d13_url that is blank or still a live S-link. Safe to re-run.
+function freezeAll() {
+  var sheet = SpreadsheetApp.openById(SHEET_ID).getSheetByName(SHEET_NAME);
+  var rows = sheet.getDataRange().getValues();   // row 0 = header
+  for (var i = 1; i < rows.length; i++) {
+    var studentUrl = rows[i][4], d13Url = rows[i][5];   // E, F
+    if (d13Url && !/\/S[\d-]+/.test(d13Url)) continue;  // already a snapshot
+    var frozen = freezeUrl(d13Url || studentUrl);
+    if (frozen) sheet.getRange(i + 1, 6).setValue(frozen);
+    else Logger.log('Row ' + (i + 1) + ': could not freeze ' + studentUrl);
   }
 }
 
@@ -92,8 +123,8 @@ function saveToDrive(folderId, b64, name, type) {
 function notify(title, student, grade, studentUrl, screenshot, mkcdUrl) {
   var sheetUrl = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/edit';
   var body =
-    'A new game was submitted (NOT live yet — import the .mkcd into the D13 MakeCode\n' +
-    'account, fill d13_url + id, then tick active to publish):\n\n' +
+    'A new game was submitted (NOT live yet — d13_url was frozen automatically;\n' +
+    'fill id, then tick active to publish):\n\n' +
     'Game: ' + title + '\n' +
     'By: ' + (student || '(none)') + ' (' + (grade || '?') + ')\n' +
     'Student MakeCode URL: ' + (studentUrl || '(none)') + '\n' +
