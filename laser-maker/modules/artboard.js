@@ -307,6 +307,7 @@ class Artboard {
           if (sib !== n && sib.dataset.id) {
             sib.setAttribute('opacity', '0.25');
             sib.setAttribute('pointer-events', 'none');
+            sib.classList.add('iso-outside'); // child catchers re-enable pointer-events, so :hover still fires — CSS hides the highlight
           }
         }
       }

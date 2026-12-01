@@ -411,6 +411,10 @@ input { font-family: inherit; }
 .shape-node:hover .shape-hover-highlight {
   opacity: 1;
 }
+/* Isolation mode: only the isolated level highlights on hover */
+.iso-outside .shape-hover-highlight {
+  display: none;
+}
 
 /* Viewport / Grid controls */
 .viewport-controls {
