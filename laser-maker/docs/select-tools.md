@@ -16,6 +16,9 @@ These two tools mirror Adobe Illustrator's `V` and `A` tools with the same conce
 **Direct Select tool (A) — sub-object/anchor-level operations**
 - Click empty area: deselect all; drag empty = anchor marquee (selects anchors, not whole objects)
 - Click object: select it and show its anchor points (hollow squares); does NOT deselect if clicking already-selected shape
+- Groups don't stop A: a click selects the innermost shape under the cursor, even deep inside a group (`hitLeaf()`). Empty space inside a group's bbox is empty space
+- Alt+click = Group Selection: first click selects the shape, each repeat click climbs one group level (stops at the isolated group). A selected group shows the anchors of every shape inside it
+- Double-click a grouped shape: isolates its parent group with that shape selected. Not grouped, or already isolated → falls through to the segment double-click below
 - Click anchor square: select that anchor (highlights it); Shift+click = add to anchor selection
 - Drag selected anchor(s): move those anchors only (rect → free-form path conversion; line endpoints; path anchors)
 - Drag segment: selects both endpoint anchors, moves the segment

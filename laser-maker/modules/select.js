@@ -50,6 +50,26 @@ export function resolveHitId(id) {
   }
 }
 
+// Direct Select (A) hit: the innermost shape under the cursor, straight through
+// any groups, like Illustrator's A. Group catchers are skipped so empty space
+// inside a group's bbox stays empty space. A lock anywhere up the chain blocks it.
+export function hitLeaf(clientX, clientY) {
+  const overlayEl = document.getElementById('overlay');
+  for (const node of document.elementsFromPoint(clientX, clientY)) {
+    if (overlayEl && (node === overlayEl || overlayEl.contains(node))) continue;
+    if (node.classList?.contains('group-catcher')) continue;
+    const id = node.closest?.('[data-id]')?.dataset.id;
+    if (!id) continue;
+    if (!store.findShape(id)) return null;
+    for (let cur = store.findShape(id); cur; cur = store.findParentGroup(cur.id)) {
+      if (cur.locked) return null;
+    }
+    return id;
+  }
+  return null;
+}
+
+// True when hitId is groupId itself or sits anywhere inside it.
 function isInsideIsolationGroup(hitId, isolationGroupId) {
   if (!hitId) return false;
   // Clicking the group's own catcher (returns group id) counts as inside
@@ -602,6 +622,8 @@ tools.register('select', {
 // =============== Direct select tool ==============================
 let _lastDirectDownTime = 0;
 let _lastDirectDownSeg = null; // { shapeId, idx1, idx2 }
+let _lastDirectHitTime = 0;    // shape-level double-click (isolate group)
+let _lastDirectHitId = null;
 
 tools.register('direct', {
   onDown({ raw, event }) {
@@ -697,7 +719,7 @@ tools.register('direct', {
       return;
     }
 
-    const hit = hitShape(event.clientX, event.clientY);
+    const hit = hitLeaf(event.clientX, event.clientY);
 
     // Exit isolation if click lands on a shape outside the isolated group
     if (hit && store.get().isolationGroup && !isInsideIsolationGroup(hit, store.get().isolationGroup)) {
@@ -708,6 +730,38 @@ tools.register('direct', {
     // In isolation mode, clicking the group's own background catcher = treat as empty space
     const { isolationGroup } = store.get();
     const effectiveHit = (isolationGroup && hit === isolationGroup) ? null : hit;
+
+    // Alt+click = Illustrator's Group Selection: the first click picks the shape,
+    // each repeat click on it climbs one group level (stops at the isolated group).
+    if (event.altKey && effectiveHit) {
+      _lastDirectHitTime = 0; _lastDirectHitId = null;
+      const cur = store.get().selection[0];
+      let next = effectiveHit;
+      if (cur && isInsideIsolationGroup(effectiveHit, cur)) {
+        const parent = store.findParentGroup(cur);
+        next = parent && parent.id !== isolationGroup ? parent.id : cur;
+      }
+      selectedAnchors = [];
+      store.patch(st => st.selection = [next], 'selection');
+      return;
+    }
+
+    // Double-click a grouped shape = isolate its group with that shape selected
+    // (Illustrator). Already isolated or ungrouped → falls through, so the
+    // segment double-click below still toggles straight ↔ curve.
+    const now = Date.now();
+    const isDoubleHit = effectiveHit && effectiveHit === _lastDirectHitId && (now - _lastDirectHitTime) < 400;
+    _lastDirectHitTime = now; _lastDirectHitId = effectiveHit;
+    if (isDoubleHit) {
+      const parent = store.findParentGroup(effectiveHit);
+      if (parent && parent.id !== isolationGroup) {
+        _lastDirectHitTime = 0; _lastDirectHitId = null;
+        enterIsolation(parent.id);
+        selectedAnchors = [];
+        store.patch(st => st.selection = [effectiveHit], 'selection');
+        return;
+      }
+    }
 
     // Segment click on already-selected shape body
     if (effectiveHit && store.get().selection[0] === effectiveHit) {
@@ -935,7 +989,7 @@ tools.register('direct', {
       if (any) renderOverlay();
       return;
     }
-    const hit = hitShape(event.clientX, event.clientY);
+    const hit = hitLeaf(event.clientX, event.clientY);
     // Segment hover
     let newSeg = null;
     if (hit === selId) {
@@ -1255,7 +1309,16 @@ function renderOverlay() {
   }
 
   if (s.activeTool === 'direct' && s.selection.length === 1) {
-    drawAnchors(s.selection[0]);
+    const sel = store.findShape(s.selection[0]);
+    // Whole group picked (Alt+click climb): show every shape's anchors, like Illustrator.
+    // ponytail: ignores group rotation (same as A inside isolation) — map through the
+    // group transform if rotated groups need direct editing.
+    if (sel?.type === 'group') {
+      const walk = g => g.children?.forEach(c => c.type === 'group' ? walk(c) : drawAnchors(c.id));
+      walk(sel);
+    } else {
+      drawAnchors(s.selection[0]);
+    }
     return;
   }
 
