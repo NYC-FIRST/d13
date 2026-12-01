@@ -6,95 +6,14 @@ import { showToast, toast } from './toast.js';
 import { store } from './state.js';
 import { artboard } from './artboard.js';
 import { inToPx, pxToIn, applyPathCorners, wordWrapLines, roundedPolygonPath, polygonPoints, starPoints } from './utils.js';
-import { fetchFontBuffer, fontkit } from './text-panel.js';
+import { outlineText } from './text-panel.js';
 import { resolveAppearance } from './process-registry.js';
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 }
 
-// Convert a text shape to a single SVG path d string using fontkit.
-// Returns null if conversion fails (caller falls back to <text> element).
-async function textShapeToPathD(sh) {
-  const a = sh.attrs;
-  const family = a.family || 'Geist';
-  const weight = a.weight || 400;
-  const size   = a.size   || 16;
-  const lh     = a.lineHeight || 1.2;
-  const align  = a.align  || 'left';
-  const content = a.content || '';
-
-  const rawBuffer = await fetchFontBuffer(family, weight);
-  const font = fontkit.create(new Uint8Array(rawBuffer));
-  const scale = size / font.unitsPerEm;
-  const ascender = (font.ascent || font.unitsPerEm * 0.8) * scale;
-
-  // Split into lines — frame text wraps, point text splits on \n
-  let lines;
-  if (a.width != null) {
-    lines = wordWrapLines(content, a.width, family, size, weight);
-  } else {
-    lines = content.split('\n');
-  }
-
-  const allParts = [];
-
-  for (let li = 0; li < lines.length; li++) {
-    const lineText = lines[li];
-    const glyphRun = font.layout(lineText);
-    const lineWidth = glyphRun.positions.reduce((s, p) => s + p.xAdvance, 0) * scale;
-
-    // Determine anchor x for this line
-    let anchorX;
-    if (a.width != null) {
-      // Frame text: origin is top-left of box
-      if (align === 'center') anchorX = a.x + a.width / 2 - lineWidth / 2;
-      else if (align === 'right') anchorX = a.x + a.width - lineWidth;
-      else anchorX = a.x;
-    } else {
-      // Point text: x is anchor
-      if (align === 'center') anchorX = a.x - lineWidth / 2;
-      else if (align === 'right') anchorX = a.x - lineWidth;
-      else anchorX = a.x;
-    }
-
-    const baselineY = a.y + ascender + li * size * lh;
-    let curX = anchorX;
-
-    for (let i = 0; i < glyphRun.glyphs.length; i++) {
-      const glyph = glyphRun.glyphs[i];
-      const pos   = glyphRun.positions[i];
-      const tx = curX + pos.xOffset * scale;
-      const ty = baselineY - pos.yOffset * scale;
-
-      for (const cmd of (glyph.path.commands || [])) {
-        const ca = cmd.args;
-        switch (cmd.command) {
-          case 'moveTo':
-            allParts.push(`M${(tx+ca[0]*scale).toFixed(2)} ${(ty-ca[1]*scale).toFixed(2)}`);
-            break;
-          case 'lineTo':
-            allParts.push(`L${(tx+ca[0]*scale).toFixed(2)} ${(ty-ca[1]*scale).toFixed(2)}`);
-            break;
-          case 'quadraticCurveTo':
-            allParts.push(`Q${(tx+ca[0]*scale).toFixed(2)} ${(ty-ca[1]*scale).toFixed(2)} ${(tx+ca[2]*scale).toFixed(2)} ${(ty-ca[3]*scale).toFixed(2)}`);
-            break;
-          case 'bezierCurveTo':
-            allParts.push(`C${(tx+ca[0]*scale).toFixed(2)} ${(ty-ca[1]*scale).toFixed(2)} ${(tx+ca[2]*scale).toFixed(2)} ${(ty-ca[3]*scale).toFixed(2)} ${(tx+ca[4]*scale).toFixed(2)} ${(ty-ca[5]*scale).toFixed(2)}`);
-            break;
-          case 'closePath':
-            allParts.push('Z');
-            break;
-        }
-      }
-      curX += pos.xAdvance * scale;
-    }
-  }
-
-  return allParts.join(' ') || null;
-}
-
-function shapeToSVG(sh, pathMap = new Map(), defs = []) {
+function shapeToSVG(sh, defs = []) {
   if (sh.visible === false) return '';
 
   if (sh.type === 'rawsvg') {
@@ -105,7 +24,7 @@ function shapeToSVG(sh, pathMap = new Map(), defs = []) {
   }
 
   if (sh.type === 'group') {
-    const children = (sh.children || []).map(c => shapeToSVG(c, pathMap, defs)).filter(Boolean).join('\n    ');
+    const children = (sh.children || []).map(c => shapeToSVG(c, defs)).filter(Boolean).join('\n    ');
     if (!children) return '';
     let transform = '';
     if (sh.rotation) {
@@ -204,11 +123,7 @@ function shapeToSVG(sh, pathMap = new Map(), defs = []) {
       return `<image x="${a.x.toFixed(3)}" y="${a.y.toFixed(3)}" width="${a.w.toFixed(3)}" height="${a.h.toFixed(3)}" preserveAspectRatio="none" xlink:href="${href}" href="${href}"${dp}${transform}/>`;
     }
     case 'text': {
-      if (pathMap.has(sh.id)) {
-        const d = pathMap.get(sh.id);
-        const fillStr = (!fill || fill === 'none') ? '#0F1419' : fill;
-        return `<path d="${d}" fill="${fillStr}" stroke="${stroke === 'none' ? 'none' : stroke}" stroke-width="${sw}" fill-rule="nonzero"${dp}${transform}/>`;
-      }
+      // Fallback only — _makeSVG outlines every text first; this runs if the font failed to load.
       const anchorMap = { left: 'start', center: 'middle', right: 'end' };
       const al     = a.align || 'left';
       const anchor = anchorMap[al] || 'start';
@@ -240,10 +155,10 @@ function shapeToSVG(sh, pathMap = new Map(), defs = []) {
   return '';
 }
 
-function buildSVG(pathMap = new Map(), tight = false) {
+function buildSVG(shapes, tight = false) {
   const s = store.get();
   const defs = [];
-  const body = s.shapes.map(sh => shapeToSVG(sh, pathMap, defs)).filter(Boolean).join('\n  ');
+  const body = shapes.map(sh => shapeToSVG(sh, defs)).filter(Boolean).join('\n  ');
   const defsBlock = defs.length ? `<defs>\n  ${defs.join('\n  ')}\n</defs>\n  ` : '';
 
   let vx = 0, vy = 0, wPx, hPx;
@@ -270,17 +185,6 @@ function buildSVG(pathMap = new Map(), tight = false) {
   </g>
 </svg>
 `;
-}
-
-// Collect all text shapes recursively from the shape tree
-function collectTextShapes(shapes) {
-  const result = [];
-  for (const sh of shapes) {
-    if (sh.visible === false) continue;
-    if (sh.type === 'text') result.push(sh);
-    if (sh.type === 'group' && sh.children) result.push(...collectTextShapes(sh.children));
-  }
-  return result;
 }
 
 function _contentBBox() {
@@ -345,23 +249,26 @@ function _contentBBox() {
   return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
 }
 
-async function _makeSVG(tight = false) {
-  const s = store.get();
-  const textShapes = collectTextShapes(s.shapes);
-  const pathMap = new Map();
-
-  if (fontkit && textShapes.length) {
-    await Promise.all(textShapes.map(async sh => {
-      try {
-        const d = await textShapeToPathD(sh);
-        if (d) pathMap.set(sh.id, d);
-      } catch (err) {
-        console.warn('text-to-path failed for', sh.id, err);
-      }
-    }));
+// Text → outlines with the same engine as Convert to Vector (exact glyphs,
+// overlaps merged so a stroke has no lines inside letters). The export gets
+// only vector paths, so Illustrator never needs the font.
+async function _outlineAll(sh) {
+  if (sh.type === 'group') return { ...sh, children: await Promise.all(sh.children.map(_outlineAll)) };
+  if (sh.type !== 'text' || sh.visible === false) return sh;
+  try {
+    const rep = await outlineText(sh);
+    if (!rep) return sh;
+    // Rotate about the text box's center, as on canvas — the fresh outline has no cached bbox.
+    return sh.rotation
+      ? { type: 'group', children: [{ ...rep, rotation: 0 }], rotation: sh.rotation, _bbox: artboard.getShapeBBox(sh) }
+      : rep;
   }
+  catch (err) { console.warn('text-to-path failed for', sh.id, err); return sh; }
+}
 
-  return buildSVG(pathMap, tight);
+async function _makeSVG(tight = false) {
+  const shapes = await Promise.all(store.get().shapes.map(_outlineAll));
+  return buildSVG(shapes, tight);
 }
 
 function _saveLocally(svg, filename) {

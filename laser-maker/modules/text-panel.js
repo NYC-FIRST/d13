@@ -614,9 +614,13 @@ async function buildTextOutline(sh) {
       type: 'path',
       name,
       attrs: { d: _uniteGlyph(d), fillRule: 'nonzero' },
+      // Keep the text's full appearance (stroke + process), like Illustrator's
+      // Create Outlines — dropping it changed the cut/etch meaning on convert.
+      processType: sh.processType,
+      foldDash: sh.foldDash,
       fill: sh.fill || '#0F1419',
-      stroke: 'none',
-      strokeWidth: 0,
+      stroke: sh.stroke ?? 'none',
+      strokeWidth: sh.strokeWidth ?? 0,
       visible: true,
       locked: false,
       rotation: 0,
