@@ -218,42 +218,51 @@ if (imgInput) {
 }
 
 // ---- Drag and drop ----
+// The whole window is the drop zone. Listening only on the canvas let a file
+// dropped on the topbar/rulers/sidebar/status bar fall through to Chrome,
+// which opens the raw SVG in the tab — looks imported, isn't editable.
 const canvasArea = document.getElementById('canvas-area');
 let _dragCount = 0;
 
-function hasSVG(dt) {
+function hasFiles(dt) {
   return dt && Array.from(dt.types || []).includes('Files');
 }
 
-canvasArea.addEventListener('dragenter', e => {
-  if (!hasSVG(e.dataTransfer)) return;
+window.addEventListener('dragenter', e => {
+  if (!hasFiles(e.dataTransfer)) return;
   e.preventDefault();
   _dragCount++;
   canvasArea.classList.add('svg-drag-over');
 });
 
-canvasArea.addEventListener('dragleave', () => {
+window.addEventListener('dragleave', e => {
+  if (!hasFiles(e.dataTransfer)) return;
   _dragCount = Math.max(0, _dragCount - 1);
   if (_dragCount === 0) canvasArea.classList.remove('svg-drag-over');
 });
 
-canvasArea.addEventListener('dragover', e => {
-  if (!hasSVG(e.dataTransfer)) return;
+window.addEventListener('dragover', e => {
+  if (!hasFiles(e.dataTransfer)) return;
   e.preventDefault();
   e.dataTransfer.dropEffect = 'copy';
 });
 
-canvasArea.addEventListener('drop', e => {
+window.addEventListener('drop', e => {
+  if (!hasFiles(e.dataTransfer)) return;
   e.preventDefault();
   _dragCount = 0;
   canvasArea.classList.remove('svg-drag-over');
+
+  // On the canvas → lands at the cursor; anywhere else → origin, like the buttons
+  const dropPt = canvasArea.contains(e.target)
+    ? artboard.screenToArtboard(e.clientX, e.clientY)
+    : undefined;
 
   const files = Array.from(e.dataTransfer.files);
   const svgFile = files.find(
     f => f.type === 'image/svg+xml' || f.name.toLowerCase().endsWith('.svg')
   );
   if (svgFile) {
-    const dropPt = artboard.screenToArtboard(e.clientX, e.clientY);
     const reader = new FileReader();
     reader.onload = ev => importSVG(ev.target.result, svgFile.name, dropPt);
     reader.readAsText(svgFile);
@@ -262,7 +271,6 @@ canvasArea.addEventListener('drop', e => {
 
   const rasterFile = files.find(isRasterFile);
   if (rasterFile) {
-    const dropPt = artboard.screenToArtboard(e.clientX, e.clientY);
     loadImageFile(rasterFile, dropPt);
   }
 });
