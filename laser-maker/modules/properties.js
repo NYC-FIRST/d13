@@ -3,7 +3,7 @@
 // =============================================================================
 import { store } from './state.js';
 import { artboard } from './artboard.js';
-import { inToPx, pxToIn, round, rotatedCorners, scalePathD, scaleRect, uid } from './utils.js';
+import { inToPx, pxToIn, round, rotatedCorners, scalePathD, scaleRect, uid, fitRegularToBBox, polygonPoints, starPoints } from './utils.js';
 import { PROCESS_DEFINITIONS, normalizeForProcess } from './process-registry.js';
 import { quickFlip } from './reflect.js';
 import { defaultEtchParams } from './image-filters.js';
@@ -762,8 +762,8 @@ function applyBBox(sh, ob, nb) {
       sh.attrs.y2 = nb.y + (sh.attrs.y2 - ob.y) * sy;
       break;
     }
-    case 'polygon':
-    case 'star': sh.attrs.cx = nb.x + nb.w/2; sh.attrs.cy = nb.y + nb.h/2; sh.attrs.r = Math.min(nb.w, nb.h)/2; break;
+    case 'polygon': fitRegularToBBox(sh.attrs, polygonPoints(sh.attrs), nb); break;
+    case 'star':    fitRegularToBBox(sh.attrs, starPoints(sh.attrs), nb); break;
     case 'text': {
       const scale = nb.h / Math.max(1, ob.h);
       sh.attrs.size = Math.max(2, sh.attrs.size * scale);

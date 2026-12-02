@@ -4,7 +4,7 @@
 import { store, removeIdsFromGroups } from './state.js';
 import { tools } from './tools.js';
 import { artboard } from './artboard.js';
-import { svgNS, setAttrs, rotatePoint, rotatedCorners, rectToPathData, getPathCornerInfos, getPolyCornerInfos, deepCloneWithNewIds, pxToIn, inToPx, polygonPoints, starPoints, scalePathD, scaleRect, applyPathCorners } from './utils.js';
+import { svgNS, setAttrs, rotatePoint, rotatedCorners, rectToPathData, getPathCornerInfos, getPolyCornerInfos, deepCloneWithNewIds, pxToIn, inToPx, polygonPoints, starPoints, scalePathD, scaleRect, applyPathCorners, fitRegularToBBox } from './utils.js';
 import { computeSnap, computePointSnap, renderGuides, clearGuides } from './guides.js';
 import { enterTextEdit } from './type.js';
 import { enterIsolation, exitIsolation } from './group.js';
@@ -2295,8 +2295,8 @@ function setGeomFromBBox(sh, snap, nb) {
     }
     case 'polygon':
     case 'star': {
-      sh.attrs.cx = nb.x + nb.w/2; sh.attrs.cy = nb.y + nb.h/2;
-      sh.attrs.r = Math.min(nb.w, nb.h) / 2;
+      Object.assign(sh.attrs, { cx: snap.attrs.cx, cy: snap.attrs.cy, r: snap.attrs.r });
+      fitRegularToBBox(sh.attrs, sh.type === 'star' ? starPoints(snap.attrs) : polygonPoints(snap.attrs), nb);
       break;
     }
     case 'text': {

@@ -69,6 +69,20 @@ export function starPoints(a) {
   return pts;
 }
 
+// Fit a polygon/star into bbox nb, uniform scale. Its tight bbox is not centered on
+// (cx,cy) (a star's top tip is r out, its bottom tips ~0.81r), so map by offset from
+// the bbox center rather than setting cx,cy = nb center.
+export function fitRegularToBBox(a, pts, nb) {
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  const ox = Math.min(...xs), oy = Math.min(...ys);
+  const ow = Math.max(...xs) - ox, oh = Math.max(...ys) - oy;
+  const s = Math.min(ow > 0 ? nb.w / ow : Infinity, oh > 0 ? nb.h / oh : Infinity);
+  const k = Number.isFinite(s) ? s : 1;
+  a.cx = nb.x + nb.w / 2 + (a.cx - (ox + ow / 2)) * k;
+  a.cy = nb.y + nb.h / 2 + (a.cy - (oy + oh / 2)) * k;
+  a.r *= k;
+}
+
 // rotated bbox corners
 export function rotatedCorners(bbox, rot) {
   const cx = bbox.x + bbox.w/2, cy = bbox.y + bbox.h/2;

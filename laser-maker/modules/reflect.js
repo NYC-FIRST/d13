@@ -3,7 +3,7 @@
 // =============================================================================
 import { store } from './state.js';
 import { tools } from './tools.js';
-import { svgNS, setAttrs, deepCloneWithNewIds } from './utils.js';
+import { svgNS, setAttrs, deepCloneWithNewIds, rotatePoint } from './utils.js';
 import { artboard } from './artboard.js';
 
 const overlay = document.getElementById('overlay');
@@ -226,9 +226,18 @@ function reflectShape(sh, ax1, ay1, ax2, ay2) {
     }
     case 'polygon':
     case 'star': {
-      sh.rotation = reflectRotation(sh.rotation, ax1, ay1, ax2, ay2);
-      const nc = reflectPoint(a.cx, a.cy, ax1, ay1, ax2, ay2);
-      a.cx = nc.x; a.cy = nc.y;
+      // Rotation pivots on the bbox center, which is offset from (cx,cy) by d
+      // (a star's tip sticks out further than its base). Mirror the true world
+      // center, then solve for the cx,cy that lands there under the new rotation.
+      // Shape is mirror-symmetric about its vertical axis, so the reflection is a
+      // rotation of 2α−θ+180 (the bare 2α−θ left a flipped star pointing up).
+      const b = artboard._geometryBBox(sh);
+      const d = { x: b.x + b.w / 2 - a.cx, y: b.y + b.h / 2 - a.cy };
+      const w = rotatePoint(a.cx, a.cy, a.cx + d.x, a.cy + d.y, sh.rotation || 0);
+      const nw = reflectPoint(w.x, w.y, ax1, ay1, ax2, ay2);
+      sh.rotation = (reflectRotation(sh.rotation, ax1, ay1, ax2, ay2) + 180) % 360;
+      const rd = rotatePoint(d.x, d.y, 0, 0, sh.rotation);
+      a.cx = nw.x - d.x + rd.x; a.cy = nw.y - d.y + rd.y;
       break;
     }
     case 'path': {
