@@ -134,6 +134,9 @@ Shapes stored in `state.shapes` array. Each shape has:
 - `fill`, `stroke`, `strokeWidth`
 - `process` — one of `mainCut`/`fold`/`finalCut`/`etch`/`free` (maps to visual style via `process-registry.js`)
 - Type-specific fields (e.g. `points` for polygon, `d` for path, `content`/`font` for text)
+- `attrs.flipX` (text/image/rawsvg only) — a true mirror set by Reflect. These types can't bake a mirror into their own geometry; everything else (paths, rects, polygons, stars…) reflects by rewriting coordinates and never gets the flag.
+
+**Rotation + mirror transform.** Rotation pivots on the geometry bbox center. Build a shape's node transform with `shapeTransform(sh, bbox)` (utils.js) — rotate, then `flipX` about the same center — never a hand-written `rotate(...)`, or mirrored shapes render unmirrored. Canvas (`_applyNodeRotation`) and export use it. Code that turns these shapes into paths must bake the flip itself: `outlineText()` and `traceImage()` do; SVG import reads a mirrored `<image>` back from its negative determinant. Reflect math: mirror across α ∘ rotate θ = rotate(2α−θ+180) ∘ flipX, so Reflect sets that rotation, toggles `flipX` and moves only the center. Stars/odd polygons use the same +180 (they're symmetric about their vertical axis, so no flag), and since their bbox center ≠ `(cx,cy)`, resize/reflect go through `fitRegularToBBox()` and pivot compensation, never `cx,cy = bbox center`.
 
 ### Raster Image Import
 
