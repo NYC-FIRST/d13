@@ -620,12 +620,14 @@ class Artboard {
           const fill = resolved.fill && resolved.fill !== 'none' ? resolved.fill : '#0F1419';
 
           const fo = svgNS('foreignObject');
-          setAttrs(fo, { x: attrs.x, y: attrs.y, width: attrs.width, height: attrs.height });
+          // overflow visible: script/italic ink past the frame edge must show (Illustrator
+          // never clips glyphs). Overset is handled by hiding whole lines below.
+          setAttrs(fo, { x: attrs.x, y: attrs.y, width: attrs.width, height: attrs.height, overflow: 'visible' });
 
           const div = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
           div.style.cssText = `font-family:${ff};font-size:${sz}px;font-weight:${fw};` +
             `line-height:${lh};text-align:${al};color:${fill};` +
-            `white-space:pre-wrap;word-break:break-word;overflow:hidden;` +
+            `white-space:pre-wrap;word-break:break-word;overflow:visible;` +
             `width:100%;height:100%;box-sizing:border-box;pointer-events:none;`;
           div.textContent = attrs.content || '';
           fo.appendChild(div);
@@ -648,11 +650,14 @@ class Artboard {
             g.setAttribute('pointer-events', 'none');
           }
 
-          // Overflow badge: red "+" at bottom-right corner when text exceeds frame.
-          // Badge is screen-fixed (16px) by dividing by current zoom.
+          // Overset text, Illustrator-style: show only lines that fit whole in the
+          // frame, then a red "+" badge (screen-fixed 16px via 1/zoom) when any is hidden.
           requestAnimationFrame(() => {
             if (!g.isConnected) return;
-            if (div.scrollHeight > div.clientHeight + 1) {
+            const content = attrs.content || '';
+            const cut = _fitTextLength(div, content, attrs.width, attrs.height, lh * sz);
+            if (cut < content.length) {
+              div.textContent = content.slice(0, cut);
               const zoom = store.get().viewport.zoom;
               const sz = 16 / zoom;
               const bx = attrs.x + attrs.width - sz / 2;
@@ -798,3 +803,34 @@ class Artboard {
 }
 
 export const artboard = new Artboard();
+
+// Chars of `content` whose lines fit wholly inside a frame `frameH` tall
+// (Illustrator area type: a line that doesn't fully fit is overset and hidden
+// whole — glyphs are never sliced). Laid out in an off-screen copy of the frame
+// div (same CSS, 1:1 px), so zoom and rotation don't skew the rects. Binary
+// search on each char's line index (monotone); a rect's midpoint is its
+// line-box center even when script ink overflows the line.
+function _fitTextLength(div, content, frameW, frameH, lineH) {
+  const fit = Math.floor((frameH + 0.5) / lineH);
+  if (!content) return 0;
+  const m = document.createElement('div');
+  m.style.cssText = div.style.cssText + `position:fixed;left:-99999px;top:0;visibility:hidden;width:${frameW}px;height:auto;`;
+  m.textContent = content;
+  document.body.appendChild(m);
+  const node = m.firstChild, top = m.getBoundingClientRect().top;
+  const range = document.createRange();
+  const lineOf = i => {
+    range.setStart(node, i); range.setEnd(node, i + 1);
+    const r = range.getBoundingClientRect();
+    // Some chars (a bare \n) have no box — count them with the char before.
+    if (!r.width && !r.height) return i ? lineOf(i - 1) : 0;
+    return Math.floor(((r.top + r.bottom) / 2 - top) / lineH);
+  };
+  let lo = 0, hi = content.length; // first char on a line >= fit (or length)
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (lineOf(mid) >= fit) hi = mid; else lo = mid + 1;
+  }
+  m.remove();
+  return lo;
+}

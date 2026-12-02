@@ -196,6 +196,10 @@ Even-odd is right for etch (holes read as see-through) but wrong for a **cut**: 
 - **Calibration knobs** (stillness thresholds, preview sizes, placement width) are constants at the top of the module.
 - Plan, decisions and test recipe: [`docs/sketch-to-etch-plan.md`](docs/sketch-to-etch-plan.md).
 
+### Frame Text Overset (Illustrator area type)
+
+Frame text never clips glyphs. A line that does not fully fit the frame height is **overset**: the whole line is hidden and a red `+` badge shows. Script, italic and swash ink may extend past the frame edges, as in Illustrator. Canvas: the foreignObject and its div are `overflow: visible`, and `_fitTextLength()` (artboard.js) cuts the text after the last line that fits, measured in an off-screen copy so zoom and rotation don't matter. Outlines/export: `buildTextOutline()` drops lines where `(li+1)·lineHeight > height`, using the same rule, and sets no `clipRect`. Don't go back to `overflow:hidden` or a frame clipRect; that sliced the tall letters and the left edge of handwriting fonts in the laser file.
+
 ### Progress Bar (reusable)
 
 Singleton bar (`progress.js`) anchored bottom-center. API: `show/update/crawl/setDetail/done/hide`. Crawl drives a compositor-thread CSS animation for blocking tail ops (e.g. Clipper `Execute()`). See [`docs/progress-bar.md`](docs/progress-bar.md) for full API, crawl mechanics, and wiring guide.

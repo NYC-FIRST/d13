@@ -547,7 +547,9 @@ async function buildTextOutline(sh) {
       }
 
       const baselineY = sh.attrs.y + ascender + li * lineHeight;
-      if (frameW && sh.attrs.height != null && li * lineHeight >= sh.attrs.height) break;
+      // Overset (Illustrator area type): a line that doesn't fit whole is dropped,
+      // matching the canvas (artboard.js _fitTextLength). Glyphs are never clipped.
+      if (frameW && sh.attrs.height != null && (li + 1) * lineHeight > sh.attrs.height + 0.5) break;
 
       for (const seg of segments) {
         let curX = sh.attrs.x + seg.relX + alignOffset;
@@ -600,14 +602,6 @@ async function buildTextOutline(sh) {
 
     if (!letterPaths.length) return null;
 
-    // Frame text with a fixed height clips overflow on canvas — bake that clip
-    // onto the converted group so the outline matches the 1:1 view (and the SVG
-    // export, which emits <clipPath> for clipRect). Moves with the group via the
-    // clipRect cases in translateShape/nudgeShape.
-    const clipRect = (frameW && sh.attrs.height != null)
-      ? { x: sh.attrs.x, y: sh.attrs.y, w: frameW, h: sh.attrs.height }
-      : null;
-
     const groupId = uid('g');
     const children = letterPaths.map(({ name, d }) => ({
       id: uid('p'),
@@ -627,11 +621,10 @@ async function buildTextOutline(sh) {
       _bbox: null,
     }));
 
-    // ponytail: single glyph → bare path, no pointless 1-child group — unless a
-    // clipRect is needed, which must live on a group container.
-    return (children.length === 1 && !clipRect)
+    // ponytail: single glyph → bare path, no pointless 1-child group.
+    return children.length === 1
       ? { ...children[0], name: sh.name + ' outline', visible: sh.visible, locked: sh.locked, rotation: sh.rotation || 0 }
-      : { id: groupId, type: 'group', textOutline: true, name: sh.name + ' outline', children, clipRect, visible: sh.visible, locked: sh.locked, rotation: sh.rotation || 0, _bbox: null };
+      : { id: groupId, type: 'group', textOutline: true, name: sh.name + ' outline', children, visible: sh.visible, locked: sh.locked, rotation: sh.rotation || 0, _bbox: null };
 }
 
 // Convert to Vector, TEXT engine — exact glyph outlines from the font file.
