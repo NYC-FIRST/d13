@@ -77,11 +77,14 @@ function anyPairOverlaps(paths) {
 function runOp(op) {
   if (!ensurePaper()) { toast('Path engine still loading…'); return; }
   const s = store.get();
-  const sel = s.selection.map(id => s.shapes.find(x => x.id === id)).filter(Boolean);
+  // Stacking order (back → front), not click order — like Illustrator.
+  const sel = s.shapes.filter(sh => s.selection.includes(sh.id));
   if (sel.length < 2) { toast('Select 2+ shapes'); return; }
 
-  const paths = sel.map(shapeToPaperItem).filter(Boolean);
-  if (paths.length < 2) { toast('Shapes not compatible'); return; }
+  const items = sel.map(shapeToPaperItem);
+  const used = sel.filter((_, i) => items[i]);   // shapes that made a path, still back → front
+  const paths = items.filter(Boolean);
+  if (paths.length < 2) { toast('Shapes not compatible'); cleanup(paths); return; }
 
   // Require overlap: at least one pair must intersect or contain the other.
   if (!anyPairOverlaps(paths)) {
@@ -113,22 +116,24 @@ function runOp(op) {
 
   if (!d) { toast('No result'); return; }
 
-  // Take appearance from first selected; process type from top shape (highest z-order)
-  const first = sel[0];
+  // Illustrator: Minus Front keeps the back shape's look and stack slot;
+  // Unite / Intersect keep the front shape's.
+  const keep = op === 'subtract' ? used[0] : used[used.length - 1];
   const selIds = new Set(s.selection);
-  const topShape = [...s.shapes].reverse().find(sh => selIds.has(sh.id)) ?? first;
   const id = uid('po');
   store.commit(st => {
-    // remove originals
-    st.shapes = st.shapes.filter(sh => !st.selection.includes(sh.id));
-    st.shapes.push({
+    const out = {
       id, type: 'path',
-      name: `${op[0].toUpperCase()+op.slice(1)} ${st.shapes.length+1}`,
+      name: `${op[0].toUpperCase()+op.slice(1)} ${st.shapes.length - selIds.size + 1}`,
       attrs: { d, fillRule: 'evenodd' },
-      fill: first.fill, stroke: first.stroke, strokeWidth: first.strokeWidth,
-      processType: topShape.processType ?? 'free',
+      fill: keep.fill, stroke: keep.stroke, strokeWidth: keep.strokeWidth,
+      processType: keep.processType ?? 'free',
       visible: true, locked: false, rotation: 0,
-    });
+    };
+    // result takes keep's place in the stack; other originals removed
+    st.shapes = st.shapes
+      .map(sh => sh.id === keep.id ? out : sh)
+      .filter(sh => sh.id === id || !selIds.has(sh.id));
     st.selection = [id];
   }, 'pathop');
 }
