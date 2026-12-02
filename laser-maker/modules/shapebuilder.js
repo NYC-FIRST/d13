@@ -177,6 +177,9 @@ function renderDragState() {
     const el = node?.children[1]; // actual shape element (children[0]=catcher, [1]=shape, [2]=hover-hl)
     if (!el) continue;
     const clone = el.cloneNode(true);
+    // Rotation lives on the parent node's transform, not the shape element
+    const rot = node.getAttribute('transform');
+    if (rot) clone.setAttribute('transform', rot);
     setAttrs(clone, {
       fill:   'rgba(37,99,235,0.18)',
       stroke: 'rgba(37,99,235,0.78)',
