@@ -484,15 +484,19 @@ function walk(nodes, m, inh, results, skipped) {
       // the shape center, which the render re-applies about center too. The center
       // is the rotation's fixed point, so transforming it recovers the true center.
       // ponytail: approximate for skewed matrices from foreign SVGs; exact for ours.
-      const sx = Math.hypot(curMat[0], curMat[1]) || 1;
-      const sy = Math.hypot(curMat[2], curMat[3]) || 1;
-      const rot = Math.atan2(curMat[1], curMat[0]) * 180 / Math.PI;
+      // Negative determinant = mirrored (our export: rotate · flipX about center).
+      // Undo the flip in local space so the rest decomposes as a plain rotation.
+      const flipX = curMat[0] * curMat[3] - curMat[1] * curMat[2] < 0;
+      const m = flipX ? mulMat(curMat, [-1, 0, 0, 1, 2 * x + w, 0]) : curMat;
+      const sx = Math.hypot(m[0], m[1]) || 1;
+      const sy = Math.hypot(m[2], m[3]) || 1;
+      const rot = Math.atan2(m[1], m[0]) * 180 / Math.PI;
       const w2 = w * sx, h2 = h * sy;
-      const [ccx, ccy] = ptMat(curMat, x + w / 2, y + h / 2);
+      const [ccx, ccy] = ptMat(m, x + w / 2, y + h / 2);
       results.push({
         _shapeType: 'image',
         _process: dataProc || 'free', // color detection is meaningless for rasters
-        attrs: { x: ccx - w2 / 2, y: ccy - h2 / 2, w: w2, h: h2, href },
+        attrs: { x: ccx - w2 / 2, y: ccy - h2 / 2, w: w2, h: h2, href, ...(flipX && { flipX }) },
         fill: 'none', stroke: 'none', strokeWidth: 1,
         rotation: rot, visible: true, locked: false,
       });

@@ -83,6 +83,16 @@ export function fitRegularToBBox(a, pts, nb) {
   a.r *= k;
 }
 
+// Node transform for a shape whose geometry bbox is b: rotation about the bbox
+// center, then attrs.flipX (a true mirror, set by Reflect on text/image/rawsvg —
+// shapes that can't bake a mirror into their own geometry) about the same center.
+export function shapeTransform(sh, b) {
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2, t = [];
+  if (sh.rotation) t.push(`rotate(${sh.rotation} ${cx.toFixed(3)} ${cy.toFixed(3)})`);
+  if (sh.attrs?.flipX) t.push(`matrix(-1 0 0 1 ${(2 * cx).toFixed(3)} 0)`);
+  return t.join(' ');
+}
+
 // rotated bbox corners
 export function rotatedCorners(bbox, rot) {
   const cx = bbox.x + bbox.w/2, cy = bbox.y + bbox.h/2;

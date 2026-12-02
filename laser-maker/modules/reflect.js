@@ -259,16 +259,15 @@ function reflectShape(sh, ax1, ay1, ax2, ay2) {
     case 'text':
     case 'image':
     case 'rawsvg': {
-      // ponytail: no mirror flag in the data model, so these move to the mirrored
-      // spot but stay readable: tilt is mirrored, then turned 180° if that would
-      // leave it upside down. True mirroring (e.g. text for back-engraving acrylic)
-      // needs a flip attr in render/export/hit-test.
+      // True mirror, as in Illustrator (e.g. text for back-engraving acrylic).
+      // Mirror across α ∘ rotate θ = rotate(2α−θ+180) ∘ flipX, both about the
+      // bbox center, which is the pivot — so only the center moves.
       const b = artboard._geometryBBox(sh);
       const c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
       const nc = reflectPoint(c.x, c.y, ax1, ay1, ax2, ay2);
       a.x += nc.x - c.x; a.y += nc.y - c.y;
-      const r = reflectRotation(sh.rotation, ax1, ay1, ax2, ay2);
-      sh.rotation = r > 90 && r < 270 ? (r + 180) % 360 : r;
+      sh.rotation = (reflectRotation(sh.rotation, ax1, ay1, ax2, ay2) + 180) % 360;
+      if (a.flipX) delete a.flipX; else a.flipX = true;
       break;
     }
   }

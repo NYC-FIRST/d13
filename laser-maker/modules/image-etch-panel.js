@@ -229,8 +229,9 @@ export async function traceImage(sh) {
   // w/h, offset by its position, and carry any image rotation.
   const sx = sh.attrs.w / tw, sy = sh.attrs.h / th;
   let m = [sx, 0, 0, sy, sh.attrs.x, sh.attrs.y];
+  const cx = sh.attrs.x + sh.attrs.w / 2, cy = sh.attrs.y + sh.attrs.h / 2;
+  if (sh.attrs.flipX) m = mulMat([-1, 0, 0, 1, 2 * cx, 0], m);
   if (sh.rotation) {
-    const cx = sh.attrs.x + sh.attrs.w / 2, cy = sh.attrs.y + sh.attrs.h / 2;
     const a = sh.rotation * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
     m = mulMat([cos, sin, -sin, cos, cx - cx*cos + cy*sin, cy - cx*sin - cy*cos], m);
   }

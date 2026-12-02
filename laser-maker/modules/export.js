@@ -5,7 +5,7 @@ import { uploadToDrive } from './drive-upload.js';
 import { showToast, toast } from './toast.js';
 import { store } from './state.js';
 import { artboard } from './artboard.js';
-import { inToPx, pxToIn, applyPathCorners, wordWrapLines, roundedPolygonPath, polygonPoints, starPoints } from './utils.js';
+import { inToPx, pxToIn, applyPathCorners, wordWrapLines, roundedPolygonPath, polygonPoints, starPoints, shapeTransform } from './utils.js';
 import { outlineText } from './text-panel.js';
 import { resolveAppearance } from './process-registry.js';
 
@@ -20,7 +20,9 @@ function shapeToSVG(sh, defs = []) {
     const tx = sh.attrs.x || 0;
     const ty = sh.attrs.y || 0;
     const tr = (tx !== 0 || ty !== 0) ? ` transform="translate(${tx.toFixed(3)},${ty.toFixed(3)})"` : '';
-    return `<g${tr}>\n  ${sh.attrs.markup}\n</g>`;
+    const xf = shapeTransform(sh, artboard.getShapeBBox(sh));
+    const inner = `<g${tr}>\n  ${sh.attrs.markup}\n</g>`;
+    return xf ? `<g transform="${xf}">${inner}</g>` : inner;
   }
 
   if (sh.type === 'group') {
@@ -57,11 +59,8 @@ function shapeToSVG(sh, defs = []) {
     if (resolved.strokeDashoffset) style += ` stroke-dashoffset="${resolved.strokeDashoffset}"`;
   }
 
-  let transform = '';
-  if (sh.rotation) {
-    const b = artboard.getShapeBBox(sh);
-    transform = ` transform="rotate(${sh.rotation} ${(b.x+b.w/2).toFixed(3)} ${(b.y+b.h/2).toFixed(3)})"`;
-  }
+  const xf = shapeTransform(sh, artboard.getShapeBBox(sh));
+  const transform = xf ? ` transform="${xf}"` : '';
 
   switch (sh.type) {
     case 'rect': {

@@ -3,7 +3,7 @@
 // =============================================================================
 import { store } from './state.js';
 import { toast } from './toast.js';
-import { uid } from './utils.js';
+import { uid, scalePathD } from './utils.js';
 import { artboard } from './artboard.js';
 import * as fontkit from 'https://esm.sh/fontkit@2.0.4';
 
@@ -601,6 +601,13 @@ async function buildTextOutline(sh) {
     }
 
     if (!letterPaths.length) return null;
+
+    // Mirrored text: flip the glyphs about the text box center, as the canvas does.
+    if (sh.attrs.flipX) {
+      const b = artboard.getShapeBBox(sh);
+      const mb = { x: b.x + b.w, y: b.y, w: -b.w, h: b.h };
+      for (const lp of letterPaths) lp.d = scalePathD(lp.d, b, mb);
+    }
 
     const groupId = uid('g');
     const children = letterPaths.map(({ name, d }) => ({

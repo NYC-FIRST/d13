@@ -2,7 +2,7 @@
 // artboard.js — viewport (zoom/pan/fit/1:1), grid, shape rendering, coord math
 // =============================================================================
 import { store } from './state.js';
-import { svgNS, setAttrs, inToPx, pxToIn, clamp, fmtIn, snap as snapVal, applyPathCorners, rotatedCorners, roundedPolygonPath, polygonPoints, starPoints } from './utils.js';
+import { svgNS, setAttrs, inToPx, pxToIn, clamp, fmtIn, snap as snapVal, applyPathCorners, rotatedCorners, roundedPolygonPath, polygonPoints, starPoints, shapeTransform } from './utils.js';
 import { resolveAppearance } from './process-registry.js';
 
 const MIN_ZOOM = 0.1;
@@ -337,10 +337,8 @@ class Artboard {
   }
 
   _applyNodeRotation(sh, node) {
-    if (!sh.rotation) return;
-    const b = this._geometryBBox(sh);
-    const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-    node.setAttribute('transform', `rotate(${sh.rotation} ${cx} ${cy})`);
+    if (!sh.rotation && !sh.attrs?.flipX) return;
+    node.setAttribute('transform', shapeTransform(sh, this._geometryBBox(sh)));
   }
 
   _buildGroupNode(sh) {
