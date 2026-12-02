@@ -601,7 +601,9 @@ function ensureColor(v) {
 }
 
 // ---------------- Fill / Stroke / Weight ----------------
-function setAppearance(prop, value) {
+// live = a spinner/arrow step still in progress: apply without history inside one
+// transaction; the closing `change` lands it as a single undo step (Illustrator-style).
+function setAppearance(prop, value, live = false) {
   if (syncing) return;
   const s = store.get();
   if (!s.selection.length) {
@@ -611,7 +613,8 @@ function setAppearance(prop, value) {
     else if (prop === 'strokeWidth') store.patch(st => st.defaults.strokeWidth = value, 'defaults');
     return;
   }
-  store.commit(() => {
+  store.beginTransaction();
+  store.patch(() => {
     for (const id of store.get().selection) {
       const sh = store.findShape(id);
       if (!sh) continue;
@@ -622,6 +625,14 @@ function setAppearance(prop, value) {
       }
     }
   }, 'appearance');
+  if (!live) store.endTransaction('appearance');
+}
+
+// Spinner hold / arrow keys fire plain `input` Events per step (`change` only on
+// release); typing fires InputEvents, which stay apply-on-Enter.
+function onStep(input, fn) {
+  input.addEventListener('input', e => { if (!e.inputType) fn(true); });
+  input.addEventListener('change', () => fn(false));
 }
 
 function bindColor(colorInput, swatchWrap, rInp, gInp, bInp, prop, noneBtn) {
@@ -660,9 +671,9 @@ function bindColor(colorInput, swatchWrap, rInp, gInp, bInp, prop, noneBtn) {
 bindColor(fillColor,   fillSwatchWrap,   fillR,   fillG,   fillB,   'fill',   fillNone);
 bindColor(strokeColor, strokeSwatchWrap, strokeR, strokeG, strokeB, 'stroke', strokeNone);
 
-strokeWidth.addEventListener('change', () => {
+onStep(strokeWidth, live => {
   const v = Math.max(0, parseFloat(strokeWidth.value) || 0);
-  setAppearance('strokeWidth', v);
+  setAppearance('strokeWidth', v, live);
 });
 
 // Process type dropdown
@@ -694,9 +705,9 @@ etchFillToggle.addEventListener('click', () => {
   const cur = commonValue(_etchLeaves(), sh => sh.fill);
   setAppearance('fill', cur !== 'none' ? 'none' : '#000000');
 });
-strokeWidthEtch.addEventListener('change', () => {
+onStep(strokeWidthEtch, live => {
   const v = Math.max(0, parseFloat(strokeWidthEtch.value) || 0);
-  setAppearance('strokeWidth', v);
+  setAppearance('strokeWidth', v, live);
 });
 
 // Fold dash event listeners
@@ -890,9 +901,10 @@ starInnerRatioInput.addEventListener('change', () => {
 });
 
 if (cornerRadiusInput) {
-  cornerRadiusInput.addEventListener('change', () => {
+  onStep(cornerRadiusInput, live => {
     if (cornerRadiusInput.value === '') return; // left "Mixed" untouched
-    setCornerRadiusIn(parseFloat(cornerRadiusInput.value) || 0);
+    setCornerRadiusIn(parseFloat(cornerRadiusInput.value) || 0, live);
+    if (live) return;
     const cs = getCornerUIState(); // reflect clamping back into the field
     if (cs.visible && cs.valueIn != null) cornerRadiusInput.value = cs.valueIn;
   });

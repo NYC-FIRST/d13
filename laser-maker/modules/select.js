@@ -1224,16 +1224,19 @@ export function getCornerUIState() {
 }
 
 // Inspector wiring — commit a typed radius (inches) to the current scope.
-export function setCornerRadiusIn(valIn) {
+// live = spinner step in progress: no history yet; the final call ends the transaction.
+export function setCornerRadiusIn(valIn, live = false) {
   const s = store.get();
   if (s.selection.length !== 1) return;
   const sh = store.findShape(s.selection[0]);
   if (!isRoundable(sh)) return;
   const cornerKey = _activeCornerKey(sh);
-  store.commit(st => {
-    const live = st.shapes.find(x => x.id === sh.id);
-    if (live) _writeCornerRadius(live, cornerKey, inToPx(Math.max(0, valIn || 0)));
+  store.beginTransaction();
+  store.patch(st => {
+    const cur = st.shapes.find(x => x.id === sh.id);
+    if (cur) _writeCornerRadius(cur, cornerKey, inToPx(Math.max(0, valIn || 0)));
   }, 'corner-radius');
+  if (!live) store.endTransaction('corner-radius');
   renderOverlay();
 }
 

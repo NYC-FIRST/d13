@@ -238,7 +238,8 @@ Use the right class for each parameter type. Never mix them.
 | `.icon-btn-group` / `.seg-group` | `<div>` of `.icon-btn` buttons | Mutually exclusive visual mode toggles. | Text align, fold line style |
 
 **JS wiring rules:**
-- `.numeric` — listen on `change` → `store.commit`
+- `.numeric` — listen on `change` → `store.commit`. For live Illustrator-style ramping (stroke weight, corner radius) wire with `onStep(input, live => …)` in `properties.js`: holding the native spinner or arrow keys fires plain `input` Events per step (`change` only on release), so steps apply via `beginTransaction` + `patch` and the closing `change` calls `endTransaction` → one undo entry. Typing fires `InputEvent`s (have `inputType`) and still applies on Enter/blur.
+- Context dock: never re-append a docked panel that is already in place — moving a focused input blurs it and kills a held spinner (`context-dock.js` moves only out-of-order nodes).
 - `.stepper` — buttons dispatch `change` on the input → same `change` handler
 - `.slider-ctrl` — listen on `input` → `store.patch` (live); `change` → `store.commit` (history). Buttons dispatch both `input` and `change`.
 

@@ -51,7 +51,7 @@ function sync() {
     wraps.get(el)?.remove();
   }
   // Dock what applies, in rule order.
-  for (const [r, el] of want) {
+  want.forEach(([r, el], i) => {
     if (!homes.has(el)) {
       const home = document.createComment(`dock-home:${r.id}`);
       el.replaceWith(home);
@@ -60,8 +60,10 @@ function sync() {
     el.classList.remove('collapsed');
     const node = r.title ? _wrap(r, el) : el;
     if (r.title && el.parentNode !== node) node.appendChild(el);
-    dock.appendChild(node);   // appendChild moves; re-appending in order sorts
-  }
+    // Move only when out of place: moving a focused field blurs it, which kills
+    // a held spinner and drops an edit in progress.
+    if (dock.children[i] !== node) dock.insertBefore(node, dock.children[i] ?? null);
+  });
   dock.hidden = want.length === 0;
 }
 
