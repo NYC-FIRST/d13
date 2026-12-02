@@ -500,6 +500,19 @@ input { font-family: inherit; }
   display: flex; flex-direction: column;
   font-family: var(--font-mono);
 }
+/* Context dock — floats over the canvas's right edge, left of the inspector. */
+.context-dock {
+  position: absolute; top: 0; right: var(--inspector-w); z-index: 20;
+  width: var(--inspector-w); max-height: 100%;
+  overflow-x: hidden; overflow-y: auto;
+  background: #F4F8FE;
+  border-left: 1px solid var(--rule); border-bottom: 1px solid var(--rule);
+  box-shadow: var(--sh-3);
+  font-family: var(--font-mono);
+}
+.context-dock[hidden] { display: none; }
+.context-dock > .panel:first-child { border-top: 0; }
+.context-dock .panel-h { cursor: default; }
 .inspector-scroll {
   flex: 1; min-height: 0;
   overflow-x: hidden; overflow-y: auto;

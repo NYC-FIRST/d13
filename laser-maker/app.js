@@ -27,6 +27,7 @@ import './modules/image-etch-panel.js';
 import './modules/align.js';
 import './modules/context-menu.js';
 import './modules/canvas-cache.js';
+import './modules/context-dock.js';   // last: docks panels after every other sync
 
 // Collapsible + draggable panels
 (function initPanels() {
@@ -65,7 +66,7 @@ import './modules/canvas-cache.js';
       panel.setAttribute('draggable', 'true');
 
       panel.addEventListener('dragstart', e => {
-        if (!fromHandle) { e.preventDefault(); return; }
+        if (!fromHandle || panel.parentNode !== inspector) { e.preventDefault(); return; }
         dragEl = panel;
         placeholder = document.createElement('div');
         placeholder.className = 'panel-drag-placeholder';
@@ -85,7 +86,7 @@ import './modules/canvas-cache.js';
 
       panel.addEventListener('dragover', e => {
         e.preventDefault();
-        if (!dragEl || !placeholder || dragEl === panel) return;
+        if (!dragEl || !placeholder || dragEl === panel || panel.parentNode !== inspector) return;
         const rect = panel.getBoundingClientRect();
         if (e.clientY < rect.top + rect.height / 2) inspector.insertBefore(placeholder, panel);
         else inspector.insertBefore(placeholder, panel.nextSibling);
