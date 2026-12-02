@@ -9,7 +9,7 @@ These two tools mirror Adobe Illustrator's `V` and `A` tools with the same conce
 - Shift+click: add/remove from selection
 - Drag: move selected objects; Alt+drag = duplicate
 - Drag handle: resize (8 handles) or rotate (circle above bbox)
-- Corner widgets appear on hover over a selected shape; dragging ANY widget applies to ALL corners uniformly (like Illustrator's "Live Corners" in the Select tool — all corners move together)
+- Corner widgets are always visible on a selected roundable shape (hover-gating hid them on stroke-only shapes); dragging ANY widget applies to ALL corners uniformly (like Illustrator's "Live Corners" in the Select tool — all corners move together)
 - Multi-select: compound bbox, uniform scale across all selected shapes
 - Double-click group = enter isolation mode; double-click text = enter text edit
 

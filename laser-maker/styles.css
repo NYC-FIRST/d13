@@ -1043,7 +1043,8 @@ input { font-family: inherit; }
   cursor: crosshair;
   pointer-events: all;
 }
-.corner-widget:hover { fill: var(--blue-soft); }
+.corner-widget-hit { fill: transparent; stroke: none; cursor: crosshair; pointer-events: all; }
+.cw:hover .corner-widget:not(.corner-widget-active) { fill: var(--blue-soft); }
 .corner-widget.corner-widget-active { fill: var(--blue); stroke: var(--surface); }
 .corner-readout {
   fill: var(--blue);

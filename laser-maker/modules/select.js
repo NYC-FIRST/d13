@@ -13,7 +13,8 @@ import { applyMatrixToD } from './expand-svg.js';
 const HANDLE_SIZE  = 8;     // CSS px
 const ROT_OFFSET   = 22;    // CSS px above bbox
 const ANCHOR_SIZE  = 7;
-const CW_R         = 3.5;   // corner-widget circle radius, CSS px
+const CW_R         = 4.5;   // corner-widget circle radius, CSS px
+const CW_HIT       = 10;    // corner-widget invisible grab radius, CSS px
 const CW_MIN       = 16;    // corner-widget minimum inset from vertex, CSS px
 
 // =============== Marquee + hit testing ==============================
@@ -189,6 +190,7 @@ tools.register('select', {
         this._cwOrigRx = sh.attrs[`r_${cornerName}`] ?? sh.attrs.rx ?? 0;
         this._cwMaxRx = Math.min(sh.attrs.w, sh.attrs.h) / 2;
         selectCWActive = cornerName;
+        this._cwOffset = this._cwOrigRx - this._cwRadiusAt(sh, raw);
       } else if (sh?.type === 'path' || sh?.type === 'polygon' || sh?.type === 'star') {
         const vtxIdx = parseInt(cornerName, 10);
         const info = shapeCornerInfosWithR(sh).find(c => c.idx === vtxIdx);
@@ -198,8 +200,6 @@ tools.register('select', {
           this._cwShapeId = shapeId;
           this._cwCorner = cornerName;
           this._cwStartPt = raw;
-          this._cwBisX = info.bisX;
-          this._cwBisY = info.bisY;
           this._cwMaxRx = info.maxR;
           if (sh.type === 'path') {
             this._cwOrigRx = sh.attrs.corners?.[vtxIdx] ?? 0;
@@ -211,6 +211,7 @@ tools.register('select', {
             this._cwOrigRx = isOuter ? (sh.attrs.outerCornerR ?? 0) : (sh.attrs.innerCornerR ?? 0);
           }
           selectCWActive = cornerName;
+          this._cwOffset = this._cwOrigRx - this._cwRadiusAt(sh, raw);
         }
       }
       return;
@@ -511,28 +512,42 @@ tools.register('select', {
     this._marqueeRect = null;
   },
 
+  // Radius under the cursor, measured along whichever same-kind corner diagonal the
+  // cursor is nearest — not just the grabbed dot's. At full rounding neighbouring
+  // dots coincide, so the dot you grab may belong to a corner you're not pulling
+  // toward; projecting onto its own diagonal then gave 0 and the drag did nothing.
+  // Unclamped; `_cwOffset` (set on down) keeps the grab from jumping.
+  _cwRadiusAt(sh, raw) {
+    const b = artboard.getShapeBBox(sh);
+    const p = sh.rotation ? rotatePoint(raw.x, raw.y, b.x + b.w / 2, b.y + b.h / 2, -sh.rotation) : raw;
+    // Distance to each dot's travel segment (vertex → max radius), not the infinite
+    // line: opposite corners' lines overlap through the center (hexagon, near-square).
+    const len = this._cwMaxRx;
+    let best = Infinity, r = 0;
+    for (const ax of _cwAxes(sh, this._cwCorner)) {
+      const end = { x: ax.x + ax.ux * len * ax.k, y: ax.y + ax.uy * len * ax.k };
+      const d = distToSegment(p, ax, end);
+      if (d < best) { best = d; r = ((p.x - ax.x) * ax.ux + (p.y - ax.y) * ax.uy) / ax.k; }
+    }
+    return r;
+  },
+
   _doCornerRound(raw) {
     const sh = store.findShape(this._cwShapeId);
     if (!sh) return;
-    // Inward/bisector directions are shape-local — unrotate the drag to match.
-    const { x: dx, y: dy } = rotatePoint(raw.x - this._cwStartPt.x, raw.y - this._cwStartPt.y, 0, 0, -(sh.rotation || 0));
+    const newR = Math.max(0, Math.min(this._cwMaxRx, this._cwRadiusAt(sh, raw) + this._cwOffset));
     if (sh.type === 'rect') {
-      const [sx, sy] = cwInward(this._cwCorner);
-      const delta = (dx * sx + dy * sy) / Math.SQRT2;
-      const newRx = Math.max(0, Math.min(this._cwMaxRx, this._cwOrigRx + delta));
       store.patch(s => {
         for (const id of s.selection) {
           const sh2 = s.shapes.find(x => x.id === id);
           if (sh2?.type === 'rect') {
-            sh2.attrs.rx = Math.max(0, Math.min(Math.min(sh2.attrs.w, sh2.attrs.h) / 2, newRx));
+            sh2.attrs.rx = Math.max(0, Math.min(Math.min(sh2.attrs.w, sh2.attrs.h) / 2, newR));
             delete sh2.attrs.r_nw; delete sh2.attrs.r_ne;
             delete sh2.attrs.r_se; delete sh2.attrs.r_sw;
           }
         }
       }, 'transform');
     } else if (sh.type === 'path') {
-      const delta = dx * this._cwBisX + dy * this._cwBisY;
-      const newR = Math.max(0, Math.min(this._cwMaxRx, this._cwOrigRx + delta));
       const cornerIdx = parseInt(this._cwCorner, 10);
       store.patch(s => {
         const live = s.shapes.find(x => x.id === this._cwShapeId);
@@ -541,8 +556,6 @@ tools.register('select', {
         live.attrs.corners[cornerIdx] = newR;
       }, 'transform');
     } else if (sh.type === 'polygon') {
-      const delta = dx * this._cwBisX + dy * this._cwBisY;
-      const newR = Math.max(0, Math.min(this._cwMaxRx, this._cwOrigRx + delta));
       store.patch(s => {
         for (const id of s.selection) {
           const sh2 = s.shapes.find(x => x.id === id);
@@ -553,8 +566,6 @@ tools.register('select', {
         }
       }, 'transform');
     } else if (sh.type === 'star') {
-      const delta = dx * this._cwBisX + dy * this._cwBisY;
-      const newR = Math.max(0, Math.min(this._cwMaxRx, this._cwOrigRx + delta));
       const isOuter = this._cwIsOuter;
       store.patch(s => {
         for (const id of s.selection) {
@@ -569,50 +580,12 @@ tools.register('select', {
     }
   },
 
-  onHover({ raw, event }) {
-    const s = store.get();
-    const hit = hitShape(event.clientX, event.clientY);
-    const newHoverHit = hit ?? null;
-    let changed = newHoverHit !== _selectHoverHitId;
-    _selectHoverHitId = newHoverHit;
-
-    if (s.selection.length !== 1) {
-      if (selectHoveredId !== null) { selectHoveredId = null; changed = true; }
-      if (changed) renderOverlay();
-      return;
-    }
-    const selId = s.selection[0];
-    const sh = store.findShape(selId);
-    const supportsCorners = sh?.type === 'rect'
-      || (sh?.type === 'path' && getPathCornerInfos(sh.attrs.d || '').length > 0)
-      || sh?.type === 'polygon'
-      || sh?.type === 'star';
-    if (!supportsCorners) {
-      if (selectHoveredId !== null) { selectHoveredId = null; changed = true; }
-      if (changed) renderOverlay();
-      return;
-    }
-    const cwEl = event.target.closest?.('[data-corner-widget]');
-    const cwShapeId = cwEl ? cwEl.dataset.cornerWidget.split(':')[0] : null;
-    const newHover = (hit === selId || cwShapeId === selId) ? selId : null;
-    if (newHover !== null) {
-      clearTimeout(_selectHoverClearTimer);
-      _selectHoverClearTimer = null;
-      if (newHover !== selectHoveredId) { selectHoveredId = newHover; changed = true; }
-    } else if (selectHoveredId !== null && !_selectHoverClearTimer) {
-      _selectHoverClearTimer = setTimeout(() => {
-        _selectHoverClearTimer = null;
-        selectHoveredId = null;
-        renderOverlay();
-      }, 200);
-    }
-    if (changed) renderOverlay();
+  onHover({ event }) {
+    const hit = hitShape(event.clientX, event.clientY) ?? null;
+    if (hit !== _selectHoverHitId) { _selectHoverHitId = hit; renderOverlay(); }
   },
 
   onDeactivate() {
-    clearTimeout(_selectHoverClearTimer);
-    _selectHoverClearTimer = null;
-    selectHoveredId = null;
     selectCWActive = null;
     _selectHoverHitId = null;
     renderOverlay();
@@ -997,55 +970,37 @@ tools.register('direct', {
       const seg = sh ? findNearestSegment(sh, raw) : null;
       if (seg) newSeg = { shapeId: selId, idx1: seg.idx1, idx2: seg.idx2 };
     }
-    // Corner hover — nearest corner vertex OR widget position within threshold
+    // Corner hover — distance to the vertex→widget line, not just its ends: on a big
+    // radius the visible curve sits midway along it, far from both points.
+    // ponytail: on very sharp star tips the arc midpoint can lie past the widget; the
+    // 20px threshold usually covers it, extend the segment if that ever misses.
     let newCorner = null;
     const sh = store.findShape(selId);
-    if (sh?.type === 'rect') {
+    if (sh) {
       const z = s.viewport.zoom;
       const b = artboard.getShapeBBox(sh);
       const rot = sh.rotation || 0;
       const bcx = b.x + b.w / 2, bcy = b.y + b.h / 2;
-      const threshold = 20 / z;
-      const cwRadii = {
-        nw: sh.attrs.r_nw ?? sh.attrs.rx ?? 0,
-        ne: sh.attrs.r_ne ?? sh.attrs.rx ?? 0,
-        se: sh.attrs.r_se ?? sh.attrs.rx ?? 0,
-        sw: sh.attrs.r_sw ?? sh.attrs.rx ?? 0,
-      };
-      const candidates = [
-        { name: 'nw', x: b.x,       y: b.y       },
-        { name: 'ne', x: b.x + b.w, y: b.y       },
-        { name: 'se', x: b.x + b.w, y: b.y + b.h },
-        { name: 'sw', x: b.x,       y: b.y + b.h },
-        ...cwPositions(b, cwRadii, z).map(w => ({ name: w.name, x: w.cx, y: w.cy })),
-      ];
-      let minDist = Infinity, bestName = null;
-      for (const { name, x, y } of candidates) {
-        const vp = rot ? rotatePoint(x, y, bcx, bcy, rot) : { x, y };
-        const d = Math.hypot(raw.x - vp.x, raw.y - vp.y);
-        if (d < minDist) { minDist = d; bestName = name; }
-      }
-      if (minDist <= threshold) newCorner = { shapeId: selId, name: bestName };
-    } else {
-      const infos = shapeCornerInfosWithR(sh);
-      if (infos.length) {
-        const z = s.viewport.zoom;
-        const b = artboard.getShapeBBox(sh);
-        const rot = sh.rotation || 0;
-        const bcx = b.x + b.w / 2, bcy = b.y + b.h / 2;
-        const threshold = 20 / z;
-        let minDist = Infinity, bestName = null;
-        for (const info of infos) {
-          const inset = Math.max(CW_MIN / z, info.radius);
-          const wx = info.x + info.bisX * inset, wy = info.y + info.bisY * inset;
-          for (const pos of [{ x: info.x, y: info.y }, { x: wx, y: wy }]) {
-            const vp = rot ? rotatePoint(pos.x, pos.y, bcx, bcy, rot) : pos;
-            const d = Math.hypot(raw.x - vp.x, raw.y - vp.y);
-            if (d < minDist) { minDist = d; bestName = String(info.idx); }
-          }
+      const vis = (x, y) => rot ? rotatePoint(x, y, bcx, bcy, rot) : { x, y };
+      const spans = []; // { name, a: vertex, b: widget }
+      if (sh.type === 'rect') {
+        const vtx = { nw: [b.x, b.y], ne: [b.x + b.w, b.y], se: [b.x + b.w, b.y + b.h], sw: [b.x, b.y + b.h] };
+        for (const w of cwPositions(b, _rectRadii(sh), z)) {
+          spans.push({ name: w.name, a: vis(...vtx[w.name]), b: vis(w.cx, w.cy) });
         }
-        if (minDist <= threshold) newCorner = { shapeId: selId, name: bestName };
+      } else {
+        for (const info of shapeCornerInfosWithR(sh)) {
+          const inset = _cwInset(info, z);
+          spans.push({ name: String(info.idx), a: vis(info.x, info.y),
+                       b: vis(info.x + info.bisX * inset, info.y + info.bisY * inset) });
+        }
       }
+      let minDist = Infinity, bestName = null;
+      for (const sp of spans) {
+        const d = distToSegment(raw, sp.a, sp.b);
+        if (d < minDist) { minDist = d; bestName = sp.name; }
+      }
+      if (minDist <= 20 / z) newCorner = { shapeId: selId, name: bestName };
     }
     const segChanged = newSeg?.idx1 !== hoveredSegment?.idx1
                     || newSeg?.idx2 !== hoveredSegment?.idx2
@@ -1068,6 +1023,52 @@ tools.register('direct', {
 });
 
 // =============== Corner-widget helpers ==============================
+// Widget distance from a path/polygon/star vertex along its bisector (shared by
+// render and hover so the hover zone always ends at the drawn widget).
+function _cwInset(info, z) {
+  const fitInset = info.sinHalf > 0.01 ? CW_R / (z * info.sinHalf) : CW_MIN / z;
+  return Math.max(CW_MIN / z, fitInset, info.radius);
+}
+
+// Diagonals a select-tool corner drag measures along: every corner that the drag
+// changes together (rect/polygon: all; star: same parity; path: just that one).
+// Widget sits at vertex + u·radius·k, so radius = (p − vertex)·u / k.
+function _cwAxes(sh, corner) {
+  if (sh.type === 'rect') {
+    const { x, y, w, h } = sh.attrs, u = Math.SQRT1_2;
+    return [
+      { x,         y,         ux:  u, uy:  u, k: Math.SQRT2 },
+      { x: x + w,  y,         ux: -u, uy:  u, k: Math.SQRT2 },
+      { x: x + w,  y: y + h,  ux: -u, uy: -u, k: Math.SQRT2 },
+      { x,         y: y + h,  ux:  u, uy: -u, k: Math.SQRT2 },
+    ];
+  }
+  const idx = parseInt(corner, 10);
+  return shapeCornerInfosWithR(sh)
+    .filter(i => sh.type === 'polygon' || (sh.type === 'star' ? i.idx % 2 === idx % 2 : i.idx === idx))
+    .map(i => ({ x: i.x, y: i.y, ux: i.bisX, uy: i.bisY, k: 1 }));
+}
+
+function _rectRadii(sh) {
+  const a = sh.attrs;
+  return { nw: a.r_nw ?? a.rx ?? 0, ne: a.r_ne ?? a.rx ?? 0, se: a.r_se ?? a.rx ?? 0, sw: a.r_sw ?? a.rx ?? 0 };
+}
+
+// Visible dot + a larger transparent grab ring, grouped so both carry the
+// data-corner-widget key (pointer code uses closest()) and hover styles the dot.
+function _appendCornerWidget(parent, cx, cy, z, key, isActive) {
+  const g = svgNS('g');
+  g.setAttribute('class', 'cw');
+  g.dataset.cornerWidget = key;
+  const hit = svgNS('circle');
+  setAttrs(hit, { cx, cy, r: CW_HIT / z, class: 'corner-widget-hit' });
+  const dot = svgNS('circle');
+  setAttrs(dot, { cx, cy, r: CW_R / z, class: isActive ? 'corner-widget corner-widget-active' : 'corner-widget' });
+  g.appendChild(hit);
+  g.appendChild(dot);
+  parent.appendChild(g);
+}
+
 // Returns inward unit direction [sx, sy] for a named corner
 function cwInward(name) {
   return name === 'nw' ? [1,1] : name === 'ne' ? [-1,1] : name === 'se' ? [-1,-1] : [1,-1];
@@ -1119,12 +1120,7 @@ function isRoundable(sh) {
 }
 
 function _rectCornerRadii(sh) {
-  return {
-    nw: sh.attrs.r_nw ?? sh.attrs.rx ?? 0,
-    ne: sh.attrs.r_ne ?? sh.attrs.rx ?? 0,
-    se: sh.attrs.r_se ?? sh.attrs.rx ?? 0,
-    sw: sh.attrs.r_sw ?? sh.attrs.rx ?? 0,
-  };
+  return _rectRadii(sh);
 }
 
 // Max radius (px) a corner may take. cornerKey null = master (min across all corners).
@@ -1260,8 +1256,6 @@ function polyPointsToPath(pts) {
 const overlay = document.getElementById('overlay');
 let selectedAnchors = []; // [{shapeId, idx}] — direct select anchor state
 let hoveredSegment = null; // {shapeId, idx1, idx2} | null
-let selectHoveredId = null;     // select-tool: shape id under cursor (corner widget visibility)
-let _selectHoverClearTimer = null; // ponytail: debounce hide so inner star widgets (outside fill) are reachable
 let selectCWActive = null;      // corner name being dragged in select tool
 let directCWActiveCorner = null; // corner name being dragged in direct select tool
 let directHoveredCorner = null; // { shapeId, name } | null — nearest corner under cursor in direct tool
@@ -1376,36 +1370,25 @@ function drawSingleSelection(sh, b) {
   g.appendChild(arm);
   g.appendChild(rot);
 
-  // Corner widgets — visible on hover or while dragging
-  if (selectHoveredId === sh.id || selectCWActive !== null) {
-    const cwr = CW_R / z;
+  // Corner widgets — always shown on a selected roundable shape, like Illustrator.
+  // (Hover-gating hid them: on a stroke-only shape "hover" is just the outline,
+  // so the dots vanished as the mouse moved inward toward them.)
+  {
     if (sh.type === 'rect') {
-      const cwRadii = {
-        nw: sh.attrs.r_nw ?? sh.attrs.rx ?? 0,
-        ne: sh.attrs.r_ne ?? sh.attrs.rx ?? 0,
-        se: sh.attrs.r_se ?? sh.attrs.rx ?? 0,
-        sw: sh.attrs.r_sw ?? sh.attrs.rx ?? 0,
-      };
+      const cwRadii = _rectRadii(sh);
       for (const w of cwPositions(b, cwRadii, z)) {
         const isActive = selectCWActive === w.name;
-        const c = svgNS('circle');
-        setAttrs(c, { cx: w.cx, cy: w.cy, r: cwr, class: isActive ? 'corner-widget corner-widget-active' : 'corner-widget' });
-        c.dataset.cornerWidget = `${sh.id}:${w.name}`;
-        g.appendChild(c);
+        _appendCornerWidget(g, w.cx, w.cy, z, `${sh.id}:${w.name}`, isActive);
         if (isActive) _appendCornerReadout(g, w.cx, w.cy, sh, w.name, z);
       }
     } else {
       for (const info of shapeCornerInfosWithR(sh)) {
-        const fitInset = info.sinHalf > 0.01 ? CW_R / (z * info.sinHalf) : CW_MIN / z;
-        const inset = Math.max(CW_MIN / z, fitInset, info.radius);
+        const inset = _cwInset(info, z);
         const wcx = info.x + info.bisX * inset;
         const wcy = info.y + info.bisY * inset;
         const strIdx = String(info.idx);
         const isActive = selectCWActive === strIdx;
-        const c = svgNS('circle');
-        setAttrs(c, { cx: wcx, cy: wcy, r: cwr, class: isActive ? 'corner-widget corner-widget-active' : 'corner-widget' });
-        c.dataset.cornerWidget = `${sh.id}:${info.idx}`;
-        g.appendChild(c);
+        _appendCornerWidget(g, wcx, wcy, z, `${sh.id}:${info.idx}`, isActive);
         if (isActive) _appendCornerReadout(g, wcx, wcy, sh, strIdx, z);
       }
     }
@@ -1526,16 +1509,10 @@ function drawAnchors(id) {
 
   // Corner widgets — selective visibility per corner (rect)
   if (sh.type === 'rect') {
-    const cwr = CW_R / z;
     const cnames = ['nw', 'ne', 'se', 'sw'];
     const cwb = { x: sh.attrs.x, y: sh.attrs.y, w: sh.attrs.w, h: sh.attrs.h };
     const cwcx = cwb.x + cwb.w / 2, cwcy = cwb.y + cwb.h / 2;
-    const cwRadii = {
-      nw: sh.attrs.r_nw ?? sh.attrs.rx ?? 0,
-      ne: sh.attrs.r_ne ?? sh.attrs.rx ?? 0,
-      se: sh.attrs.r_se ?? sh.attrs.rx ?? 0,
-      sw: sh.attrs.r_sw ?? sh.attrs.rx ?? 0,
-    };
+    const cwRadii = _rectRadii(sh);
     for (const w of cwPositions(cwb, cwRadii, z)) {
       const anchorIdx = cnames.indexOf(w.name);
       if (directCWActiveCorner) {
@@ -1553,17 +1530,13 @@ function drawAnchors(id) {
         || selectedAnchors.some(a => a.shapeId === id && a.idx === anchorIdx);
       let { cx: wcx, cy: wcy } = w;
       if (rot) { const rp = rotatePoint(wcx, wcy, cwcx, cwcy, rot); wcx = rp.x; wcy = rp.y; }
-      const c = svgNS('circle');
-      setAttrs(c, { cx: wcx, cy: wcy, r: cwr, class: isActive ? 'corner-widget corner-widget-active' : 'corner-widget' });
-      c.dataset.cornerWidget = `${id}:${w.name}`;
-      overlay.appendChild(c);
+      _appendCornerWidget(overlay, wcx, wcy, z, `${id}:${w.name}`, isActive);
       if (directCWActiveCorner === w.name) _appendCornerReadout(overlay, wcx, wcy, sh, w.name, z);
     }
   }
 
   // Corner widgets — path, polygon, star
   {
-    const cwr = CW_R / z;
     for (const info of shapeCornerInfosWithR(sh)) {
       const strIdx = String(info.idx);
       if (directCWActiveCorner !== null) {
@@ -1575,15 +1548,11 @@ function drawAnchors(id) {
           && (hoveredSegment.idx1 === info.idx || hoveredSegment.idx2 === info.idx);
         if (!isSelected && !isHovCorner && !isSegEnd) continue;
       }
-      const fitInset = info.sinHalf > 0.01 ? CW_R / (z * info.sinHalf) : CW_MIN / z;
-      const inset = Math.max(CW_MIN / z, fitInset, info.radius);
+      const inset = _cwInset(info, z);
       let wcx = info.x + info.bisX * inset, wcy = info.y + info.bisY * inset;
       if (rot) { const rp = rotatePoint(wcx, wcy, cx, cy, rot); wcx = rp.x; wcy = rp.y; }
       const isActive = directCWActiveCorner === strIdx;
-      const c = svgNS('circle');
-      setAttrs(c, { cx: wcx, cy: wcy, r: cwr, class: isActive ? 'corner-widget corner-widget-active' : 'corner-widget' });
-      c.dataset.cornerWidget = `${id}:${info.idx}`;
-      overlay.appendChild(c);
+      _appendCornerWidget(overlay, wcx, wcy, z, `${id}:${info.idx}`, isActive);
       if (directCWActiveCorner === strIdx) _appendCornerReadout(overlay, wcx, wcy, sh, strIdx, z);
     }
   }
