@@ -120,6 +120,9 @@ function runOp(op) {
   // Illustrator: Minus Front keeps the back shape's look and stack slot;
   // Unite / Intersect keep the front shape's.
   const keep = op === 'subtract' ? used[0] : used[used.length - 1];
+  // Groups (outlined text, traced images) carry no look of their own — use the first leaf's.
+  let look = keep;
+  while (look.type === 'group' && look.children?.length) look = look.children[0];
   const selIds = new Set(s.selection);
   const id = uid('po');
   store.commit(st => {
@@ -127,8 +130,8 @@ function runOp(op) {
       id, type: 'path',
       name: `${op[0].toUpperCase()+op.slice(1)} ${st.shapes.length - selIds.size + 1}`,
       attrs: { d, fillRule: 'evenodd' },
-      fill: keep.fill, stroke: keep.stroke, strokeWidth: keep.strokeWidth,
-      processType: keep.processType ?? 'free',
+      fill: look.fill, stroke: look.stroke, strokeWidth: look.strokeWidth,
+      processType: look.processType ?? 'free',
       visible: true, locked: false, rotation: 0,
     };
     // result takes keep's place in the stack; other originals removed
