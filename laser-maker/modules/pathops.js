@@ -4,7 +4,7 @@
 // =============================================================================
 import { store } from './state.js';
 import { toast } from './toast.js';
-import { uid, PX_PER_INCH, rectToPathData, applyPathCorners, polygonPoints, starPoints } from './utils.js';
+import { uid, PX_PER_INCH, rectToPathData, applyPathCorners, polygonPoints, starPoints, roundedPolygonPath } from './utils.js';
 import { artboard } from './artboard.js';
 import { progress, raf } from './progress.js';
 
@@ -23,14 +23,15 @@ function shapeToPaper(sh) {
   switch (sh.type) {
     case 'rect':    p = new paper.Path(rectToPathData(a)); break;
     case 'ellipse': p = new paper.Path.Ellipse({ center: [a.cx, a.cy], radius: [a.rx, a.ry] }); break;
-    case 'polygon': {
-      const pts = polygonPoints(a);
-      p = new paper.Path({ segments: pts.map(pt => [pt.x, pt.y]), closed: true });
-      break;
-    }
+    case 'polygon':
     case 'star': {
-      const pts = starPoints(a);
-      p = new paper.Path({ segments: pts.map(pt => [pt.x, pt.y]), closed: true });
+      // Same corner rounding as render/export, else a rounded shape cuts with sharp corners.
+      const pts = sh.type === 'star' ? starPoints(a) : polygonPoints(a);
+      const radii = pts.map((_, i) => a.cornerRadii?.[i] ?? (sh.type === 'star'
+        ? (i % 2 === 0 ? a.outerCornerR : a.innerCornerR) : a.cornerRadius) ?? 0);
+      p = radii.some(r => r > 0)
+        ? new paper.Path(roundedPolygonPath(pts, radii))
+        : new paper.Path({ segments: pts.map(pt => [pt.x, pt.y]), closed: true });
       break;
     }
     case 'line':    p = new paper.Path({ segments: [[a.x1, a.y1], [a.x2, a.y2]], closed: false }); break;
@@ -422,3 +423,4 @@ document.getElementById('offset-apply').addEventListener('click', () => {
 });
 
 export const pathops = { runOp, runOffset };
+export { shapeToPaper };
