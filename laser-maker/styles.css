@@ -511,6 +511,10 @@ input { font-family: inherit; }
   font-family: var(--font-mono);
 }
 .context-dock[hidden] { display: none; }
+/* Fade in when it appears (display none → block). Out is instant: its panels
+   have already gone home or hidden, so there's nothing left to fade. */
+.context-dock { transition: opacity .28s cubic-bezier(.25, .8, .25, 1); }
+@starting-style { .context-dock { opacity: 0; } }
 .context-dock > .panel:first-child { border-top: 0; }
 .context-dock .panel-h { cursor: default; }
 .inspector-scroll {
