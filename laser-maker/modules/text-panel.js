@@ -764,9 +764,34 @@ async function loadBunnyFontList() {
   buildFontList(fontSearch.value);
 }
 
+// ---- Fonts for text already on the canvas ----
+// The picker only loads fonts it scrolls into view, so text restored from
+// autosave/import would fall back to a system font after a reload. Load every
+// text shape's font, and re-render once fonts arrive: overset lines were cut
+// using the fallback font's metrics.
+// ponytail: uploaded custom fonts live in memory only, so they can't come back after a reload.
+const shapeFamilies = new Set();
+function loadShapeFonts(shapes, top = true) {
+  if (top) shapeFamilies.clear();
+  for (const sh of shapes) {
+    if (sh.type === 'group') { loadShapeFonts(sh.children || [], false); continue; }
+    const fam = sh.type === 'text' && sh.attrs?.family;
+    // "Geist, sans-serif" is a CSS stack (Geist comes from the page's own link).
+    if (!fam || fam.includes(',') || customFonts.some(f => f.family === fam)) continue;
+    shapeFamilies.add(fam.toLowerCase());
+    loadBunnyFont(fam, [sh.attrs.weight || 400]);
+  }
+}
+document.fonts.addEventListener('loadingdone', e => {
+  if (e.fontfaces.some(f => shapeFamilies.has(f.family.replace(/["']/g, '').toLowerCase())))
+    store.patch(() => {}, 'fonts-loaded');
+});
+
 // ---- Init ----
 
+store.subscribe(s => loadShapeFonts(s.shapes));
 store.subscribe(syncFromStore);
+loadShapeFonts(store.get().shapes);
 loadBunnyFontList();
 
 export { fetchFontBuffer, fontkit, outlineText };
