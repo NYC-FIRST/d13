@@ -79,7 +79,8 @@ function runOp(op) {
   if (!ensurePaper()) { toast('Path engine still loading…'); return; }
   const s = store.get();
   // Stacking order (back → front), not click order — like Illustrator.
-  const sel = s.shapes.filter(sh => s.selection.includes(sh.id));
+  // allShapes() walks every depth, so shapes selected inside a group count too.
+  const sel = store.allShapes().filter(sh => s.selection.includes(sh.id));
   if (sel.length < 2) { toast('Select 2+ shapes'); return; }
 
   const items = sel.map(shapeToPaperItem);
@@ -134,10 +135,12 @@ function runOp(op) {
       processType: look.processType ?? 'free',
       visible: true, locked: false, rotation: 0,
     };
-    // result takes keep's place in the stack; other originals removed
-    st.shapes = st.shapes
-      .map(sh => sh.id === keep.id ? out : sh)
+    // result takes keep's place in the stack (inside its group, if any); other originals removed
+    const swap = arr => arr
+      .map(sh => sh.id === keep.id ? out
+        : sh.type === 'group' && sh.children ? { ...sh, children: swap(sh.children) } : sh)
       .filter(sh => sh.id === id || !selIds.has(sh.id));
+    st.shapes = swap(st.shapes);
     st.selection = [id];
   }, 'pathop');
 }
