@@ -4,7 +4,8 @@
 import { store } from './state.js';
 import { tools } from './tools.js';
 import { artboard } from './artboard.js';
-import { svgNS, setAttrs, uid, rectToPathData, applyPathCorners, polygonPoints, starPoints } from './utils.js';
+import { svgNS, setAttrs, uid } from './utils.js';
+import { shapeToPaper } from './pathops.js';
 
 let _ready = false;
 let _sbOverlay = null;
@@ -22,29 +23,28 @@ function ensurePaper() {
 }
 
 
-function toPaper(sh) {
-  const a = sh.attrs;
-  let p;
-  switch (sh.type) {
-    case 'rect':    p = new paper.Path(rectToPathData(a)); break;
-    case 'ellipse': p = new paper.Path.Ellipse({ center: [a.cx, a.cy], radius: [a.rx, a.ry] }); break;
-    case 'polygon': {
-      const pts = polygonPoints(a);
-      p = new paper.Path({ segments: pts.map(pt => [pt.x, pt.y]), closed: true });
-      break;
+// Every buildable shape in paint order, groups flattened (any depth). Each leaf
+// keeps its ancestors' rotations so its geometry lands where it's drawn.
+function leaves() {
+  const out = [];
+  const walk = (arr, rots) => {
+    for (const sh of arr) {
+      if (sh.visible === false || sh.locked) continue;
+      if (sh.type === 'group') {
+        const r = sh.rotation ? (() => { const b = artboard.getShapeBBox(sh); return [{ deg: sh.rotation, cx: b.x + b.w / 2, cy: b.y + b.h / 2 }]; })() : [];
+        walk(sh.children || [], [...r, ...rots]); // inner group rotates first
+      } else if (sh.type !== 'line' && sh.type !== 'text' && sh.type !== 'image') {
+        out.push({ sh, rots });
+      }
     }
-    case 'star': {
-      const pts = starPoints(a);
-      p = new paper.Path({ segments: pts.map(pt => [pt.x, pt.y]), closed: true });
-      break;
-    }
-    case 'path':    p = new paper.CompoundPath(a.corners ? applyPathCorners(a.d, a.corners) : a.d); break;
-    default:        return null;
-  }
-  if (sh.rotation) {
-    const b = artboard.getShapeBBox(sh);
-    p.rotate(sh.rotation, new paper.Point(b.x + b.w / 2, b.y + b.h / 2));
-  }
+  };
+  walk(store.get().shapes, []);
+  return out;
+}
+
+function toPaper(leaf) {
+  const p = shapeToPaper(leaf.sh); // own rotation applied
+  if (p) for (const r of leaf.rots) p.rotate(r.deg, new paper.Point(r.cx, r.cy));
   return p;
 }
 
@@ -68,15 +68,14 @@ function closedClone(pp) {
 // Returns { shapeIds, pathData, isIntersection, hasOpenPath } | null
 function regionAt(x, y) {
   if (!ensurePaper()) return null;
-  const { shapes, viewport } = store.get();
+  const { viewport } = store.get();
   const pt = new paper.Point(x, y);
   // ~8 screen pixels in SVG space
   const hitRadius = 8 / (viewport.zoom || 1);
   const hits = [];
 
-  for (const sh of shapes) {
-    if (sh.visible === false || sh.locked || sh.type === 'line' || sh.type === 'text' || sh.type === 'image') continue;
-    const pp = toPaper(sh);
+  for (const leaf of leaves()) {
+    const pp = toPaper(leaf);
     if (!pp) continue;
     let hit;
     if (isOpenPaper(pp)) {
@@ -86,13 +85,13 @@ function regionAt(x, y) {
       hit = pp.contains(pt);
     }
     pp.remove();
-    if (hit) hits.push(sh);
+    if (hit) hits.push(leaf);
   }
 
   if (!hits.length) return null;
 
-  const anyOpen = hits.some(sh => {
-    const pp = toPaper(sh);
+  const anyOpen = hits.some(leaf => {
+    const pp = toPaper(leaf);
     const open = isOpenPaper(pp);
     pp.remove();
     return open;
@@ -104,12 +103,12 @@ function regionAt(x, y) {
     const preview = anyOpen ? closedClone(pp) : pp;
     const pathData = preview?.pathData ?? null;
     if (anyOpen) { preview?.remove(); pp?.remove(); } else { pp?.remove(); }
-    return { shapeIds: [hits[0].id], pathData, isIntersection: false, hasOpenPath: anyOpen };
+    return { shapeIds: [hits[0].sh.id], pathData, isIntersection: false, hasOpenPath: anyOpen };
   }
 
   // Multiple shapes — for preview, close any open paths before intersecting
-  const pps = hits.map(sh => {
-    const pp = toPaper(sh);
+  const pps = hits.map(leaf => {
+    const pp = toPaper(leaf);
     if (!pp) return null;
     if (isOpenPaper(pp)) { const c = closedClone(pp); pp.remove(); return c; }
     return pp;
@@ -130,10 +129,10 @@ function regionAt(x, y) {
     const preview = isOpenPaper(pp) ? closedClone(pp) : pp;
     const pd = preview?.pathData ?? null;
     if (isOpenPaper(pp)) { preview?.remove(); pp?.remove(); } else { pp?.remove(); }
-    return { shapeIds: [top.id], pathData: pd, isIntersection: false, hasOpenPath: anyOpen };
+    return { shapeIds: [top.sh.id], pathData: pd, isIntersection: false, hasOpenPath: anyOpen };
   }
 
-  return { shapeIds: hits.map(s => s.id), pathData, isIntersection: true, hasOpenPath: anyOpen };
+  return { shapeIds: hits.map(l => l.sh.id), pathData, isIntersection: true, hasOpenPath: anyOpen };
 }
 
 // ---- SVG overlay ----
@@ -196,17 +195,17 @@ function renderDragState() {
 
 function mergeShapes(ids) {
   if (!ensurePaper()) return;
-  const { shapes } = store.get();
-  const sel = [...ids].map(id => shapes.find(s => s.id === id)).filter(Boolean);
+  const all = leaves();
+  const sel = all.filter(l => ids.has(l.sh.id)); // paint order, last = topmost
   if (!sel.length) return;
 
   if (sel.length === 1) {
-    store.commit(st => { st.selection = [sel[0].id]; }, 'sb-select');
+    store.commit(st => { st.selection = [sel[0].sh.id]; }, 'sb-select');
     return;
   }
 
-  const pps = sel.map(sh => {
-    const pp = toPaper(sh);
+  const pps = sel.map(leaf => {
+    const pp = toPaper(leaf);
     if (!pp) return null;
     if (isOpenPaper(pp)) { const c = closedClone(pp); pp.remove(); return c; }
     return pp;
@@ -228,14 +227,19 @@ function mergeShapes(ids) {
   if (!d) return;
 
   // Inherit appearance from topmost (highest z-order) shape
-  const topmost = sel.reduce((best, sh) => {
-    const idx = shapes.indexOf(sh);
-    return idx > best.idx ? { idx, sh } : best;
-  }, { idx: -1, sh: sel[0] }).sh;
+  const topmost = sel[sel.length - 1].sh;
 
   const newId = uid('sb');
   store.commit(st => {
-    st.shapes = st.shapes.filter(sh => !ids.has(sh.id));
+    // Sources can sit inside groups: drop them there, and drop groups left empty.
+    // ponytail: the merged path always goes to the top level (world coords), even
+    // when every source shared one group; insert into that group if kids ask.
+    const prune = arr => arr.filter(sh => !ids.has(sh.id)).filter(sh => {
+      if (sh.type !== 'group') return true;
+      sh.children = prune(sh.children || []);
+      return sh.children.length > 0;
+    });
+    st.shapes = prune(st.shapes);
     st.shapes.push({
       id: newId, type: 'path',
       name: `Shape ${st.shapes.length + 1}`,
