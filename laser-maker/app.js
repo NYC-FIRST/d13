@@ -31,7 +31,7 @@ import './modules/canvas-cache.js';
 // Collapsible + draggable panels
 (function initPanels() {
   const chevronSVG = `<svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>`;
-  const inspector = document.querySelector('.inspector');
+  const inspector = document.querySelector('.inspector-scroll'); // drag-reorder target; Layers lives outside it
   let dragEl = null, placeholder = null, fromHandle = false;
 
   document.querySelectorAll('.panel').forEach(panel => {

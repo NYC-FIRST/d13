@@ -31,6 +31,7 @@ function render() {
     expandedGroups.delete(_prevIsolationGroup);
   }
   _prevIsolationGroup = s.isolationGroup;
+  const scrollTop = list.scrollTop; // rebuild below would otherwise reset it
   list.replaceChildren();
   if (!s.shapes.length) {
     const empty = document.createElement('div');
@@ -40,6 +41,8 @@ function render() {
     return;
   }
   renderLayerList(s.shapes, 0, s);
+  list.scrollTop = scrollTop;
+  list.querySelector('.layer.selected')?.scrollIntoView({ block: 'nearest' });
 }
 
 function renderLayerList(shapes, depth, s) {

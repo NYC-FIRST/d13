@@ -162,6 +162,9 @@
 
     <!-- RIGHT: Inspector -->
     <aside class="inspector" aria-label="Properties">
+      <!-- Panels scroll here; Layers sits below with its own height so
+           panels appearing/hiding on selection never move it. -->
+      <div class="inspector-scroll">
 
       <!-- Transform -->
       <div class="panel">
@@ -409,7 +412,7 @@
             <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><rect x="2" y="12.5" width="12" height="1.5"/><rect x="2.5" y="8.5" width="9" height="4"/><rect x="5" y="5" width="4" height="7.5" opacity="0.45"/></svg>
           </button>
         </div>
-        <div class="panel-h" style="margin-top:10px;cursor:default">Distribute</div>
+        <div class="panel-h panel-subh" style="margin-top:10px;cursor:default">Distribute</div>
         <div class="prop-row" style="margin-bottom:0">
           <div class="align-to-group">
             <span class="align-to-label">Horizontal</span>
@@ -555,6 +558,8 @@
         </div>
         <p class="process-desc">Hint: Ungroup layers for a different effect.</p>
       </div>
+
+      </div><!-- /.inspector-scroll -->
 
       <!-- Layers (fixed to bottom) -->
       <div class="panel panel-flex panel-fixed-bottom">
