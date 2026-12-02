@@ -615,7 +615,13 @@ class Artboard {
           const fw   = attrs.weight || 500;
           const ff   = attrs.family || 'Geist, sans-serif';
           const al   = attrs.align  || 'left';
-          const fill = resolved.fill && resolved.fill !== 'none' ? resolved.fill : '#0F1419';
+          // Stroke via -webkit-text-stroke (centered, like an SVG stroke), so the box
+          // looks like its Convert to Vector result. Stroke + no fill → hollow letters;
+          // no stroke + no fill → default ink so the text never goes invisible.
+          const hasStroke = resolved.stroke && resolved.stroke !== 'none' && resolved.strokeWidth > 0;
+          const fill = resolved.fill && resolved.fill !== 'none' ? resolved.fill
+            : hasStroke ? 'transparent' : '#0F1419';
+          const textStroke = hasStroke ? `-webkit-text-stroke:${resolved.strokeWidth}px ${resolved.stroke};` : '';
 
           const fo = svgNS('foreignObject');
           // overflow visible: script/italic ink past the frame edge must show (Illustrator
@@ -624,7 +630,7 @@ class Artboard {
 
           const div = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
           div.style.cssText = `font-family:${ff};font-size:${sz}px;font-weight:${fw};` +
-            `line-height:${lh};text-align:${al};color:${fill};` +
+            `line-height:${lh};text-align:${al};color:${fill};${textStroke}` +
             `white-space:pre-wrap;word-break:break-word;overflow:visible;` +
             `width:100%;height:100%;box-sizing:border-box;pointer-events:none;`;
           div.textContent = attrs.content || '';
