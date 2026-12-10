@@ -1,5 +1,7 @@
 # SVG Import (Editable Groups)
 
+The topbar button is **Import Vector**: it and drag-drop take `.svg` and `.dxf`. DXF is converted to SVG first — see [DXF import](#dxf-import).
+
 SVGs import as editable groups of `path`/`text` shapes (`processType: 'free'`, original colors preserved). Students can ungroup and modify immediately. Falls back to `rawsvg` on parse failure or user request.
 
 ## Pipeline (`import-svg.js`)
@@ -32,3 +34,24 @@ SVG path data uses implicit separators that `split(/[\s,]+/)` breaks:
 ## Known limitation — sub-pixel rendering seams
 
 Adjacent path elements in an imported group show hairline anti-aliasing gaps at shared edges. This is a browser rendering artifact: each `<path>` is composited independently, so shared edges are anti-aliased twice. It does **not** affect laser cut output (the SVG coordinates are mathematically correct). Options to suppress (stroke overlay, `shape-rendering: crispEdges`, single SVG context) would affect rendering for all shapes — not worth it.
+
+## DXF import
+
+`.dxf` files (CAD sketches/faces, e.g. FTC parts from Onshape or Fusion) go through `dxfToSVG()` in `modules/dxf.js`, then the normal `importSVG()` pipeline above. `readVectorFile()` in `import-svg.js` picks the path by extension, for both the button and drag-drop.
+
+| DXF | Becomes |
+|-----|---------|
+| `$INSUNITS` 1/2/4/5/6 | SVG `width`/`height` in mm (in/ft/mm/cm/m); unitless → mm (`DEFAULT_MM`) |
+| LINE | `M L` |
+| LWPOLYLINE, POLYLINE+VERTEX | `M L…`, bulge edges → `A`, closed flag → `Z` |
+| CIRCLE / ARC / ELLIPSE | `A` pieces ≤90° each (circle = 4, closed) |
+| SPLINE | de Boor sampled polyline (8 samples per control point, min 16); fit points only → polyline |
+| TEXT, MTEXT, INSERT, HATCH, DIMENSION, … | skipped, listed in the toast `DXF imported. Skipped …` |
+
+- Y is flipped into SVG space; a CCW DXF arc becomes sweep-flag 0.
+- `230 = -1` (mirrored OCS) on ARC/CIRCLE/LWPOLYLINE/POLYLINE is undone (x negated, arc angles `θ → 180°−θ`, bulge sign flipped).
+- Every entity is one `<path fill="none" stroke="#000000" stroke-width="1">` → Free process. No layer/color mapping.
+- Not joined: a rectangle drawn as 4 LINEs is 4 open paths. Not expanded: INSERT blocks.
+- Nothing drawable → toast `No shapes found in DXF`, nothing committed.
+
+Self-check: `node --no-warnings laser-maker/tools/dxf-check.mjs` (units, Y flip, arc sweep, mirrored OCS, bulge bounds, POLYLINE/SEQEND, Bézier-equivalent spline).

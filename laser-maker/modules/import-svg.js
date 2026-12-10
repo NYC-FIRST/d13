@@ -1,5 +1,5 @@
 // =============================================================================
-// import-svg.js — SVG file import (button + drag-drop)
+// import-svg.js — vector (SVG, DXF) + raster file import (button + drag-drop)
 // =============================================================================
 import { store } from './state.js';
 import { uid, inToPx } from './utils.js';
@@ -7,6 +7,7 @@ import { tools } from './tools.js';
 import { artboard } from './artboard.js';
 import { showToast } from './toast.js';
 import { parseSVGToShapes, parseSVGDim } from './expand-svg.js';
+import { dxfToSVG } from './dxf.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -48,6 +49,26 @@ function _commitRawSVG(markup, filename) {
   tools.setActive('select');
 }
 
+// DXF → SVG text → the same editable-group import. Unsupported entities
+// (TEXT, INSERT blocks, HATCH…) are skipped and named in the toast.
+function importDXF(dxfText, filename, dropPt) {
+  const { svg, skipped } = dxfToSVG(dxfText);
+  if (!svg) {
+    showToast(skipped.length ? `No shapes found in DXF (skipped ${skipped.join(', ')})` : 'No shapes found in DXF');
+    return;
+  }
+  importSVG(svg, filename, dropPt);
+  showToast(skipped.length ? `DXF imported. Skipped ${skipped.join(', ')}.` : 'DXF imported');
+}
+
+const isDXF = f => /\.dxf$/i.test(f.name);
+
+function readVectorFile(file, dropPt) {
+  const reader = new FileReader();
+  reader.onload = ev => (isDXF(file) ? importDXF : importSVG)(ev.target.result, file.name, dropPt);
+  reader.readAsText(file);
+}
+
 function importSVG(svgText, filename, dropPt) {
   const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
   if (doc.querySelector('parsererror')) {
@@ -85,7 +106,7 @@ function importSVG(svgText, filename, dropPt) {
   }
 
   const id = uid('svg');
-  const baseName = filename ? filename.replace(/\.svg$/i, '') : 'Imported SVG';
+  const baseName = filename ? filename.replace(/\.(svg|dxf)$/i, '') : 'Imported SVG';
   const groupName = `Group IMPORT ${filename || 'imported.svg'}`;
 
   store.commit(st => {
@@ -200,10 +221,7 @@ const fileInput = document.getElementById('import-svg-input');
 document.getElementById('import-svg-btn').addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', e => {
   const file = e.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = ev => importSVG(ev.target.result, file.name);
-  reader.readAsText(file);
+  if (file) readVectorFile(file);
   fileInput.value = '';
 });
 
@@ -259,13 +277,11 @@ window.addEventListener('drop', e => {
     : undefined;
 
   const files = Array.from(e.dataTransfer.files);
-  const svgFile = files.find(
-    f => f.type === 'image/svg+xml' || f.name.toLowerCase().endsWith('.svg')
+  const vecFile = files.find(
+    f => f.type === 'image/svg+xml' || /\.(svg|dxf)$/i.test(f.name)
   );
-  if (svgFile) {
-    const reader = new FileReader();
-    reader.onload = ev => importSVG(ev.target.result, svgFile.name, dropPt);
-    reader.readAsText(svgFile);
+  if (vecFile) {
+    readVectorFile(vecFile, dropPt);
     return;
   }
 
