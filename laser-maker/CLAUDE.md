@@ -175,7 +175,8 @@ Even-odd is right for etch (holes read as see-through) but wrong for a **cut**: 
 | `export.js` | Clean SVG export sized in inches. Toggle in export dialog switches between artboard bounds (default) and tight ink bounds (`_contentBBox`): geometry bbox + half stroke width, rotation-corrected, used for InDesign data merge / Illustrator tiling. Text always exports as outlines via `outlineText()` — the same engine as Convert to Vector (overlapping glyph contours merged, so a stroke has no lines inside letters); `<text>` is only a fallback if a font fails to load. |
 | `guides.js` | Smart snap guides: alignment detection with other shapes |
 | `text-panel.js` | Text tool + font loading (Google Fonts, custom uploads) |
-| `import-svg.js` | SVG import (→ editable group of paths) and raster image import (→ `image`, base64) via button + drag-drop. Falls back to `rawsvg` on parse failure or user request. |
+| `import-svg.js` | Vector import (SVG + DXF, topbar **Import Vector** button or drag-drop) → editable group of paths, and raster image import (→ `image`, base64). Falls back to `rawsvg` on SVG parse failure or user request. |
+| `dxf.js` | Pure (no-DOM) `dxfToSVG(text)` → `{ svg, count, skipped }`. See "DXF Import" below. Self-check: `node --no-warnings laser-maker/tools/dxf-check.mjs` |
 | `image-filters.js` | Raster pixel pipeline for Raster Etch (grayscale/contrast/threshold/dither/halftone…); bakes to data URL |
 | `image-etch-panel.js` | Raster Etch inspector controls + live preview + bake-to-`etchHref` + Trace to vector (imagetracerjs → paths) |
 | `etch-controls.js` | `ETCH_CONTROLS` list + `mountEtchControls()` — the single definition of the Raster Etch controls, shared by the inspector and the Sketch to Etch kiosk |
@@ -219,6 +220,15 @@ SVGs import as editable groups via `parseSVGToShapes()` in `expand-svg.js` (shar
 - **Fallback — `detectProcess()` in `process-registry.js`.** For Free exports / third-party SVGs with no attr, maps appearance → process: exact hairline (`≤1` stroke width) cut colors (`#0000FF`→mainCut, `#FF0000`→fold, `#00FF00`→finalCut), solid black **fill** → etch, else free. Deliberately strict (color + hairline) so decorative shapes aren't misclassified. Rasters skip color detection (fill/stroke are `none`) — attr-only.
 
 Both `parseSVGToShapes` consumers (import-svg builder + `expandSVG`) apply `p._process || 'free'`.
+
+### DXF Import (CAD files)
+
+For older students who already draw FTC robot parts in CAD (Onshape, Fusion, SolidWorks): a sketch or face exported as `.dxf` comes in through **Import Vector** or drag-drop, same as an SVG. `dxf.js` turns the DXF into SVG text and `importDXF()` (import-svg.js) hands it to `importSVG()`, so placement, grouping and undo are the SVG pipeline's — there is no second import path. See [`docs/svg-import.md`](docs/svg-import.md#dxf-import).
+- **Entities:** LINE, LWPOLYLINE / POLYLINE+VERTEX (bulge arcs), CIRCLE, ARC, ELLIPSE (incl. partial), SPLINE (de Boor, NURBS weights; fit-points-only → polyline). Anything else (TEXT, MTEXT, INSERT blocks, HATCH, DIMENSION, POINT) is skipped and named in the toast. Only the ENTITIES section is read.
+- **Real size:** `$INSUNITS` sets the SVG `width`/`height` in mm (in, ft, mm, cm, m). Unitless files are assumed mm (`DEFAULT_MM`, a calibration knob). A 4 in CAD plate imports at 4 in.
+- **Geometry:** Y is flipped (DXF is Y-up). Arcs stay true arcs (SVG `A`, split into ≤90° pieces, so large-arc is always 0); CCW in DXF = sweep-flag 0. OCS extrusion `230 = -1` (mirrored arcs/circles/polylines some CAD writes) is mirrored back.
+- **Appearance:** one black 1 px hairline path per entity, Free process. The student picks Main Cut etc. (Layer colors are not mapped to processes.)
+- **Known gaps (deliberate):** segments are not joined, so a part exported as separate LINE/ARC entities is a group of open paths — fine for cutting, not for fill/offset. No block (INSERT) expansion.
 
 ### Layout
 
