@@ -102,72 +102,6 @@ function autoTune() {
 const TRACE_MAX = 1000;   // cap longest traced side for performance
 
 
-// Split a transformed (all-absolute) compound path d into one string per
-// subpath. applyMatrixToD always emits absolute commands, so every subpath
-// begins with a capital M. Drop degenerate subpaths (M with no geometry).
-function splitSubpaths(d) {
-  return d.split(/(?=M)/).map(s => s.trim())
-    .filter(s => /[LCQAHVZ]/.test(s));
-}
-
-let _paperReady = false;
-function ensurePaper() {
-  if (_paperReady) return true;
-  if (typeof paper === 'undefined') return false;
-  paper.setup(new paper.Size(1, 1));
-  _paperReady = true;
-  return true;
-}
-
-// Group traced subpaths into filled regions. ImageTracer flattens all dark
-// pixels into one compound path; naively splitting on M makes each contour a
-// solid shape, so holes (the white interior of line art) fill black. Instead we
-// gather each connected nest of contours (an outer shape + everything inside it,
-// at any depth) into ONE selectable compound rendered even-odd. Even-odd fills a
-// point iff it sits inside an ODD number of contours, so holes, islands-in-holes,
-// and holes-in-islands all resolve correctly by crossing count alone — no need to
-// know which contour is whose parent.
-//
-// ponytail: containment is bbox-only, not true point-in-polygon. That only ever
-// OVER-merges (a bbox can contain a shape it doesn't geometrically enclose, but a
-// real container's bbox always contains the child's) — and over-merging is safe
-// under even-odd: disjoint contours in one compound each fill independently. The
-// only cost is coarser selection grouping. Upgrade to path.contains() if you need
-// tighter per-shape selection, not for correctness.
-function subpathsToRegions(subs) {
-  if (!subs.length) return [];
-  if (!ensurePaper()) return subs;   // no paper → fall back to raw subpaths
-  const items = subs.map(d => {
-    const p = new paper.Path(d);
-    const it = { d, area: Math.abs(p.area), b: p.bounds };
-    p.remove();
-    return it;
-  }).filter(x => x.area > 0);
-  if (!items.length) return [];
-
-  // parent[i] = smallest-area region whose bbox contains region i (or -1).
-  const parent = items.map((it, i) => {
-    let best = -1, bestArea = Infinity;
-    items.forEach((o, j) => {
-      if (j !== i && o.area > it.area && o.b.contains(it.b) && o.area < bestArea) {
-        best = j; bestArea = o.area;
-      }
-    });
-    return best;
-  });
-
-  // Walk each contour to its top-level ancestor; all contours sharing a root are
-  // one connected nest → one even-odd compound covering every depth beneath it.
-  const groups = new Map();
-  items.forEach((_, i) => {
-    let root = i;
-    while (parent[root] >= 0) root = parent[root];
-    if (!groups.has(root)) groups.set(root, []);
-    groups.get(root).push(items[i].d);
-  });
-  return [...groups.values()].map(ds => ds.join(' '));
-}
-
 // Convert to Vector, IMAGE engine — approximate pixel trace (imagetracerjs).
 // Works on any image (any process): the two-color trace binarizes regardless,
 // and it reads etchHref if present else the raw href. Returns the shape that
@@ -245,9 +179,13 @@ export async function traceImage(sh) {
     return lum < 128;
   }).map(p => applyMatrixToD(p.getAttribute('d'), m)).filter(Boolean);
 
-  // Break the one compound path into separate selectable regions, each
-  // keeping its holes so line art doesn't fill solid black.
-  const regions = subpathsToRegions(paths.flatMap(splitSubpaths));
+  // ImageTracer emits one <path> per dark shape, with that shape's own holes
+  // appended (it finds each hole's parent by point-in-polygon). So each <path>
+  // is already one selectable region: holes stay see-through under even-odd,
+  // and a shape sitting inside another's hole (dot in a ring, art inside a
+  // frame) is its own path. Don't flatten and re-nest these: a bbox re-nest
+  // merged everything inside a frame into one unselectable path.
+  const regions = paths;
 
   if (!regions.length) return null;
 
