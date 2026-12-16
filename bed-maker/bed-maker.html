@@ -29,6 +29,13 @@
     </div>
     <div class="topbar-center"></div>
     <div class="topbar-right">
+      <button class="btn ghost" id="undo-btn" title="Undo (⌘Z)">
+        <svg viewBox="0 0 20 20" width="16" height="16"><path d="M7 5 L3 9 L7 13 M3 9 H13 a4 4 0 0 1 0 8 H10" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button class="btn ghost" id="redo-btn" title="Redo (⇧⌘Z)">
+        <svg viewBox="0 0 20 20" width="16" height="16"><path d="M13 5 L17 9 L13 13 M17 9 H7 a4 4 0 0 0 0 8 H10" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <div class="divider"></div>
       <label class="btn" id="import-btn" for="file-input" style="cursor:pointer">
         <svg viewBox="0 0 20 20" width="14" height="14"><path d="M10 14 V5 M6 8 L10 4 L14 8 M4 16 H16" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span>Add SVGs</span>

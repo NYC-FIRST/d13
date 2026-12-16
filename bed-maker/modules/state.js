@@ -1,5 +1,5 @@
 // state.js — tiny plain store for Bed Maker.
-// No undo/history: this is a layout tool, not an editor. Mutate then render().
+// Mutate then render(); history.js records undo steps by diffing on render.
 
 // 96 CSS px = 1 inch (same real-world scale as laser-maker). Copied (3 lines)
 // rather than importing ../laser-maker/modules/utils.js to avoid its transitive

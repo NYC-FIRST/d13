@@ -153,10 +153,11 @@ async function addFiles(fileList) {
     const piece = makePiece(await file.text(), file.name);
     if (!piece) continue;
     await raster(piece);
-    state.pieces.push(piece);
     added.push(piece);
   }
-  if (added.length) arrange();
+  if (!added.length) return;
+  state.pieces.push(...added);   // all at once, so one import = one undo step
+  arrange();
 }
 
 // M1 — teacher-triggered aggressive re-trim of one piece (also drops no-paint
@@ -166,8 +167,15 @@ export async function retrimPiece(id) {
   if (!p) return;
   const fit = fitContent(parseInner(p.innerSVG), true);
   if (!fit.bbox) return;
-  applyFit(p, fit);
-  await raster(p);
+  // Work on a copy: the board must not be half-trimmed while raster() is pending,
+  // and an undo meanwhile replaces the piece object.
+  const trimmed = { ...p };
+  applyFit(trimmed, fit);
+  await raster(trimmed);
+  const live = getPiece(id);
+  if (!live) return;
+  const { innerSVG, viewBox, natWpx, natHpx, natWIn, natHIn, svgText, href } = trimmed;
+  Object.assign(live, { innerSVG, viewBox, natWpx, natHpx, natWIn, natHIn, svgText, href });
   render();
 }
 

@@ -24,7 +24,8 @@ Webflow's redirects and `_redirects` rules, which `npx live-server` does not.
 | `bed-maker.html` | Layout + all inspector markup. Loads `../laser-maker/styles.css` (shared design system) then `./styles.css`. Both resolve through the page's `<base href="/d13-app/bed-maker/">`, not through the file's own location. |
 | `styles.css` | Page-specific only: `.bed`, `.bed-stage`, `.piece`, drop-hint. |
 | `app.js` | Entry: wires inspector controls, inits modules, status bar. |
-| `modules/state.js` | Plain store (`state`, `subscribe`, `render`) + `PX_PER_INCH`/`inToPx`/`pxToIn`. No undo. |
+| `modules/state.js` | Plain store (`state`, `subscribe`, `render`) + `PX_PER_INCH`/`inToPx`/`pxToIn`. |
+| `modules/history.js` | Undo/redo (⌘Z / ⇧⌘Z / ⌘Y). Diffs the board on every `render()`, so new edits are undoable automatically: mutate synchronously, then `render()` once. Async work must finish before mutating. |
 | `modules/import.js` | File-picker + drag-drop → parse SVG → make Piece → `arrange()`. |
 | `modules/raster.js` | SVG string → PNG data-URL snapshot for display. |
 | `modules/arrange.js` | grid / brick / compact-shelf layout + size cap + gap + row-flip. |

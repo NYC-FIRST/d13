@@ -2,6 +2,7 @@
 
 import { state, subscribe, render, getPiece, pxToIn } from './modules/state.js';
 import './modules/cache.js';  // restores saved board at import time; wires Clear button
+import { undo, redo } from './modules/history.js';  // after cache.js: baseline = restored board
 import { initImport, retrimPiece } from './modules/import.js';
 import { arrange } from './modules/arrange.js';
 import { initBed, fitView, deleteSelected, rotateSelected, flipSelected } from './modules/bed.js';
@@ -43,6 +44,32 @@ function initInspector() {
   $('sel-trim').addEventListener('click', () => { if (state.selection) retrimPiece(state.selection); });
 }
 
+// Layout inputs are the source of cfg except after undo/redo, which changes cfg
+// underneath them. Not done on every render: that would wipe a half-typed value.
+function syncCfgInputs() {
+  const { maxWIn, maxHIn, gapIn, tiling, rowFlip } = state.cfg;
+  $('cfg-maxw').value = maxWIn;
+  $('cfg-maxh').value = maxHIn;
+  $('cfg-gap').value = gapIn;
+  $('cfg-tiling').value = tiling;
+  $('cfg-rowflip').checked = rowFlip;
+}
+
+function initHistory() {
+  const doUndo = () => { undo(); syncCfgInputs(); };
+  const doRedo = () => { redo(); syncCfgInputs(); };
+  $('undo-btn').addEventListener('click', doUndo);
+  $('redo-btn').addEventListener('click', doRedo);
+  window.addEventListener('keydown', e => {
+    if (!(e.metaKey || e.ctrlKey)) return;
+    // typing fields keep the browser's own text undo
+    if (e.target.matches?.('input:not([type=checkbox]):not([type=file]), textarea')) return;
+    const key = e.key.toLowerCase();
+    if (key === 'z' && !e.shiftKey) { e.preventDefault(); doUndo(); }
+    else if (key === 'y' || key === 'z') { e.preventDefault(); doRedo(); }
+  });
+}
+
 function syncStatus() {
   $('status-count').textContent = `${state.pieces.length} part${state.pieces.length === 1 ? '' : 's'}`;
   const of = $('status-overflow');
@@ -76,6 +103,7 @@ function initCursorReadout() {
 }
 
 initInspector();
+initHistory();
 initImport();
 initBed();
 initRulers();
