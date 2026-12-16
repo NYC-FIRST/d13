@@ -39,10 +39,13 @@ Webflow's redirects and `_redirects` rules, which `npx live-server` does not.
   (`raster.js`) for cheap dragging. Export re-embeds each piece's **original vector
   markup** as a nested `<svg>` (`export.js`), so process colors (blue cut / red score /
   green final / black etch) and paths survive untouched. `buildMergedSVG()` namespaces
-  each piece's internal ids (`p{i}_`) to avoid clip/gradient collisions when merging.
+  each piece's internal ids and CSS classes (`p{i}_`): Illustrator reuses `.st0`, `#image`…
+  in every file, so without it merged parts swap colors (cut ↔ score) and images.
 - **Nested `<svg>` embed** (not path re-serialization): the nested `viewBox` auto-scales
   content into the placed box — zero geometry math, exact fidelity.
 - **96 px = 1 in** everywhere, same as laser-maker. Bed = 3456 × 2304 px.
+  A piece's `viewBox` units are not always px (Illustrator writes points), so `applyFit()`
+  scales the measured box by current size ÷ viewBox. Never use a viewBox number as px.
 - **DOM, not canvas**, for the bed: `<img>` per piece + one CSS transform for zoom/pan.
 - **ponytail ceilings**: `compact` is shelf/next-fit packing by bbox, not true irregular
   nesting (upgrade to a polygon nester only if scrap matters); `raster.js` can't load

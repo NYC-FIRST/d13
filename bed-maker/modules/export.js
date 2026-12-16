@@ -6,9 +6,12 @@
 import { state, inToPx, pxToIn } from './state.js';
 import { pieceTransform } from './bed.js';
 
-// Namespace a piece's internal ids so clip-paths / gradients / masks from
-// different student exports don't collide when merged into one document.
-function namespaceIds(inner, prefix) {
+// Namespace a piece's internal ids and CSS classes so clip-paths / gradients / masks
+// and styles from different files don't collide when merged into one document.
+// Illustrator names its classes st0, st1… in every file, and <style> is global: without
+// this the last file's colors win and a blue cut can turn into a red score.
+// ponytail: element selectors (path { … }) still leak; Illustrator doesn't write them.
+function namespacePiece(inner, prefix) {
   const ids = new Set();
   inner.replace(/\bid="([^"]+)"/g, (m, id) => { ids.add(id); return m; });
   let out = inner;
@@ -18,7 +21,11 @@ function namespaceIds(inner, prefix) {
     out = out.replace(new RegExp(`url\\(#${esc}\\)`, 'g'), `url(#${prefix}${id})`);
     out = out.replace(new RegExp(`((?:xlink:)?href)="#${esc}"`, 'g'), `$1="#${prefix}${id}"`);
   }
-  return out;
+  // Selectors only: a name followed by "{" before any other brace (so never .75px or #f00).
+  out = out.replace(/(<style[^>]*>)([\s\S]*?)(<\/style>)/g, (m, open, css, close) =>
+    open + css.replace(/([.#])(-?[A-Za-z_][\w-]*)(?=[^{}]*\{)/g, `$1${prefix}$2`) + close);
+  return out.replace(/\bclass="([^"]+)"/g, (m, names) =>
+    `class="${names.trim().split(/\s+/).map(n => prefix + n).join(' ')}"`);
 }
 
 export function buildMergedSVG() {
@@ -28,7 +35,7 @@ export function buildMergedSVG() {
     const xPx = inToPx(p.xIn), yPx = inToPx(p.yIn);
     const wPx = p.natWpx * p.scale, hPx = p.natHpx * p.scale;
     const cx = xPx + wPx / 2, cy = yPx + hPx / 2;
-    const inner = namespaceIds(p.innerSVG, `p${i}_`);
+    const inner = namespacePiece(p.innerSVG, `p${i}_`);
     const nested =
       `<svg x="${xPx.toFixed(3)}" y="${yPx.toFixed(3)}" ` +
       `width="${wPx.toFixed(3)}" height="${hPx.toFixed(3)}" ` +
