@@ -6,6 +6,8 @@ SVGs import as editable groups of `path`/`text` shapes (`processType: 'free'`, o
 
 ## Pipeline (`import-svg.js`)
 
+0. `unpackProject()` — an unchanged Laser Maker export reopens as native shapes and stops here. See "Reopening a project" in `../CLAUDE.md`.
+
 1. `DOMParser` → `parseSVGDim()` reads `width`/`height` attrs; unit conversions in `DIM_TO_PX` (`px`=1, `pt`=96/72, `mm`=96/25.4, `cm`=96/2.54, `in`=96); falls back to `viewBox` `vw×vh`, then `96×96`
 2. `initMat = [1, 0, 0, 1, tx, ty]` — identity scale, preserves SVG coords. `tx/ty` are non-zero only for drag-drop on a non-matching SVG (top-left at cursor). Artboard-matching SVGs and button imports always use `[1,0,0,1,0,0]`. See [`docs/import-placement.md`](import-placement.md) for full rules.
 3. `parseSVGToShapes(root, initMat)` → `{ shapes, hadUnsupported }`
@@ -17,11 +19,11 @@ SVGs import as editable groups of `path`/`text` shapes (`processType: 'free'`, o
 
 Shared with "Expand to Paths" (`expandSVG()`). Applies root SVG `viewBox` transform on top of `initMat` (was silently dropped before — latent bug fixed).
 
-Returns `{ shapes: Array<shapeSpec>, hadUnsupported: boolean }`. `hadUnsupported` is true when `walk()` hit elements in `SKIP_TAGS` (gradients, defs, `<use>`, filters) with non-trivial content.
+Returns `{ shapes: Array<shapeSpec>, hadUnsupported: boolean }`. `hadUnsupported` is true when `walk()` hit elements in `SKIP_TAGS` (filters, masks…) with content, a `<defs>` holding gradients/patterns/clip paths, or a `<use>` whose target is missing.
 
 ## CSS class resolution (`parseStyleSheet` + `getAttr` in `expand-svg.js`)
 
-Illustrator SVGs use `<style>` blocks with class-based rules (`.st0 { fill: #231f20 }`). `getAttr(el, prop)` resolves in priority order: inline `style=` attribute → CSS class rule → presentation attribute. A module-level `_sheet` variable holds the parsed class map (set at parse start, cleared after) — no threading through all function signatures.
+Illustrator SVGs use `<style>` blocks with class-based rules (`.st0 { fill: #231f20 }`). `getAttr(el, prop)` resolves in priority order: inline `style=` attribute → CSS class rule → presentation attribute. Selector lists (`.st1, .st2 { … }`) are split. A module-level `_sheet` variable holds the parsed class map (set at parse start, cleared after) — no threading through all function signatures.
 
 ## Path number tokenizer (`parseNums` in `expand-svg.js`)
 
@@ -50,7 +52,7 @@ Adjacent path elements in an imported group show hairline anti-aliasing gaps at 
 
 - Y is flipped into SVG space; a CCW DXF arc becomes sweep-flag 0.
 - `230 = -1` (mirrored OCS) on ARC/CIRCLE/LWPOLYLINE/POLYLINE is undone (x negated, arc angles `θ → 180°−θ`, bulge sign flipped).
-- Every entity is one `<path fill="none" stroke="#000000" stroke-width="1">` → Free process. No layer/color mapping.
+- Every entity is one `<path fill="none" stroke="#000000" stroke-width="1" vector-effect="non-scaling-stroke">` → Free process. No layer/color mapping.
 - Not joined: a rectangle drawn as 4 LINEs is 4 open paths. Not expanded: INSERT blocks.
 - Nothing drawable → toast `No shapes found in DXF`, nothing committed.
 

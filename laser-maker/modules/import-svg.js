@@ -2,12 +2,13 @@
 // import-svg.js — vector (SVG, DXF) + raster file import (button + drag-drop)
 // =============================================================================
 import { store } from './state.js';
-import { uid, inToPx } from './utils.js';
+import { uid, inToPx, deepCloneWithNewIds } from './utils.js';
 import { tools } from './tools.js';
 import { artboard } from './artboard.js';
 import { showToast } from './toast.js';
 import { parseSVGToShapes, parseSVGDim } from './expand-svg.js';
 import { dxfToSVG } from './dxf.js';
+import { unpackProject } from './project-file.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -69,7 +70,31 @@ function readVectorFile(file, dropPt) {
   reader.readAsText(file);
 }
 
+// Our own export, unchanged since: bring back the native shapes (live text, stars,
+// tunable etch). Empty canvas = reopen everything incl. artboard size and names;
+// otherwise add the shapes to the current design.
+function openProject(p) {
+  const fresh = !store.get().shapes.length;
+  const shapes = p.shapes.map(deepCloneWithNewIds);
+  store.commit(st => {
+    if (fresh && p.artboard?.w > 0 && p.artboard?.h > 0) st.artboard = p.artboard;
+    st.shapes.push(...shapes);
+    st.selection = fresh ? [] : shapes.map(s => s.id);
+  }, 'project-open');
+  if (fresh) {
+    for (const [id, v] of [['header-name', p.name], ['header-project', p.project]]) {
+      const el = document.getElementById(id);
+      if (v && !el.value) { el.value = v; el.dispatchEvent(new Event('input')); }
+    }
+  }
+  tools.setActive('select');
+  showToast(fresh ? 'Project opened' : 'Project added');
+}
+
 function importSVG(svgText, filename, dropPt) {
+  const saved = unpackProject(svgText);
+  if (saved) { openProject(saved); return; }
+
   const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
   if (doc.querySelector('parsererror')) {
     showToast('Invalid SVG file');

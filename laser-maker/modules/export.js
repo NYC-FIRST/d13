@@ -8,6 +8,7 @@ import { artboard } from './artboard.js';
 import { inToPx, pxToIn, applyPathCorners, wordWrapLines, roundedPolygonPath, polygonPoints, starPoints, shapeTransform } from './utils.js';
 import { outlineText } from './text-panel.js';
 import { resolveAppearance } from './process-registry.js';
+import { packProject } from './project-file.js';
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
@@ -265,9 +266,16 @@ async function _outlineAll(sh) {
   catch (err) { console.warn('text-to-path failed for', sh.id, err); return sh; }
 }
 
+// The flattened drawing for the laser + the native shapes, so Import Vector can
+// reopen the same file fully editable (see project-file.js).
 async function _makeSVG(tight = false) {
-  const shapes = await Promise.all(store.get().shapes.map(_outlineAll));
-  return buildSVG(shapes, tight);
+  const { shapes, artboard: board } = store.get();
+  const native = JSON.parse(JSON.stringify(shapes)); // before the await: matches what gets drawn
+  const outlined = await Promise.all(shapes.map(_outlineAll));
+  return packProject(buildSVG(outlined, tight), {
+    artboard: board, shapes: native,
+    name: _nameInput.value || _headerName.value, project: _projectInput.value || _headerProject.value,
+  });
 }
 
 function _saveLocally(svg, filename) {

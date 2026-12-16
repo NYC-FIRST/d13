@@ -173,6 +173,7 @@ Even-odd is right for etch (holes read as see-through) but wrong for a **cut**: 
 | `layers.js` | Layers panel: reorder, lock/hide, group/ungroup |
 | `pathops.js` | Boolean ops (unite/subtract/intersect) via Paper.js; Offset Path via Clipper. Rect/ellipse offset analytically; everything else via `collectPaperPaths` (recursive, world coords) → Clipper. Groups offset as one combined outline around all descendant geometry, so image-traced groups and nested groups work; group rotation applied around group bbox center. Per shape in multi-select. Skips text/line/image. Each result is its own top-level layer inserted directly behind its source (never grouped with it — kids need to pick the outline alone); offsets become the selection. |
 | `export.js` | Clean SVG export sized in inches. Toggle in export dialog switches between artboard bounds (default) and tight ink bounds (`_contentBBox`): geometry bbox + half stroke width, rotation-corrected, used for InDesign data merge / Illustrator tiling. Text always exports as outlines via `outlineText()` — the same engine as Convert to Vector (overlapping glyph contours merged, so a stroke has no lines inside letters); `<text>` is only a fallback if a font fails to load. |
+| `project-file.js` | Pure pack/unpack of the editable project inside an exported SVG. See "Reopening a project" |
 | `guides.js` | Smart snap guides: alignment detection with other shapes |
 | `text-panel.js` | Text tool + font loading (Google Fonts, custom uploads) |
 | `import-svg.js` | Vector import (SVG + DXF, topbar **Import Vector** button or drag-drop) → editable group of paths, and raster image import (→ `image`, base64). Falls back to `rawsvg` on SVG parse failure or user request. |
@@ -209,11 +210,23 @@ Frame text never clips glyphs. A line that does not fully fit the frame height i
 
 Singleton bar (`progress.js`) anchored bottom-center. API: `show/update/crawl/setDetail/done/hide`. Crawl drives a compositor-thread CSS animation for blocking tail ops (e.g. Clipper `Execute()`). See [`docs/progress-bar.md`](docs/progress-bar.md) for full API, crawl mechanics, and wiring guide.
 
+### Reopening a project (export → Import Vector)
+
+Every export is both the laser drawing and the saved project. The drawing is flattened (text outlined, stars as paths, etch baked; images stay embedded `<image>`s, never auto-traced). `packProject()` (`project-file.js`, pure) appends the native shapes, artboard, name and project as a comment **after `</svg>`**, and `importSVG()` calls `unpackProject()` first. Self-check: `node --no-warnings laser-maker/tools/project-check.mjs`
+- **Empty canvas** = reopen everything, including artboard size and header names. **Canvas with shapes** = add the project's shapes (new ids, original positions), keep the current artboard. One undo step.
+- **Hash guard:** the comment stores a hash of the drawing. A file changed by another program fails it and the visible drawing is imported instead, so outside edits are never silently lost. Don't remove it.
+- **After `</svg>`, not `<metadata>`:** Bed Maker copies every child of `<svg>` into its own export.
+- Image data already in the drawing is stored as `"@n"` (nth ` href="data:…"`), not twice.
+- **Illustrator re-save drops the comment.** The file still imports as shapes and images, but text is outlines. Keep the student's original SVG and save Illustrator work as `.ai`.
+- Uploaded fonts are not in the file; the text comes back live but needs the font uploaded again.
+
 ### SVG Import (editable groups)
 
 SVGs import as editable groups via `parseSVGToShapes()` in `expand-svg.js` (shared with Expand to Paths). Unsupported elements trigger "Import raw" toast action → fallback to `rawsvg`. See [`docs/svg-import.md`](docs/svg-import.md) for pipeline, CSS class resolver, path tokenizer, and rendering seam notes.
 
-**Raster `<image>` round-trip.** `walk()` handles `<image>` — recovers `type:'image'` shapes from base64 exports. Position/size/rotation come from decomposing the accumulated matrix: scale from column norms, rotation from `atan2`, x/y/w/h kept **unrotated** (export writes rotation as `rotate(θ,cx,cy)` about center, which render re-applies about center — exact for our exports, approximate for skewed foreign matrices). Etch caveat: export writes the baked grayscale `etchHref`, so a re-imported etch image is baked pixels, not a re-tunable etch (params/original not yet round-tripped).
+**`<use>` and shared artwork.** Illustrator stores repeated artwork once in `<defs>` and draws each copy with `<use>`. `walk()` follows `<use>` (image, shape, group, `<symbol>`), passing its transform, style and `data-lm-process` to the target. `<defs>` only counts as "skipped" when it holds something in `UNSUPPORTED_DEFS`. Stroke width scales with the file's units unless `vector-effect="non-scaling-stroke"` (which `dxf.js` sets).
+
+**Raster `<image>` round-trip.** `walk()` handles `<image>` — recovers `type:'image'` shapes from base64 exports. Position/size/rotation come from decomposing the accumulated matrix: scale from column norms, rotation from `atan2`, x/y/w/h kept **unrotated** (export writes rotation as `rotate(θ,cx,cy)` about center, which render re-applies about center — exact for our exports, approximate for skewed foreign matrices). Etch caveat: the drawing holds only the baked `etchHref`, so when the project comment is gone (Illustrator re-save) an etch image comes back as baked pixels; with the comment it is fully re-tunable.
 
 **Process-type detection.** Imported shapes get their `processType` restored, not forced to `free`:
 - **Primary — `data-lm-process` attr.** `export.js` writes `data-lm-process="<processType>"` on every leaf element (via `dp` string). `walk()` reads it back verbatim. Illustrator may strip it on re-export, hence the fallback.
