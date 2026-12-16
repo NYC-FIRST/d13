@@ -256,7 +256,7 @@ window.addEventListener('keydown', (e) => {
   // Zoom
   if ((e.metaKey || e.ctrlKey) && (key === '=' || key === '+')) { e.preventDefault(); artboard.zoomBy(1.25); return; }
   if ((e.metaKey || e.ctrlKey) && key === '-') { e.preventDefault(); artboard.zoomBy(0.8); return; }
-  if ((e.metaKey || e.ctrlKey) && key === '0') { e.preventDefault(); artboard.setZoom(1, true); return; }
+  if ((e.metaKey || e.ctrlKey) && key === '0') { e.preventDefault(); artboard.actualSize(); return; }
   if (key === 'f') { e.preventDefault(); artboard.fit(); return; }
 
   // Shape Builder: Shift+M (matches Illustrator)

@@ -14,6 +14,16 @@ export const round = (v, p = 2) => Math.round(v * 10**p) / 10**p;
 export const inToPx = (i) => i * PX_PER_INCH;
 export const pxToIn = (p) => p / PX_PER_INCH;
 
+// Zoom at which 1 drawn inch = 1 real inch on the glass. Browsers can't read a
+// screen's physical size, so this is tuned to the STEM Center's 16" MacBook Pro
+// (254 px/in; same panel density on the 14", Air is ~1% off). dpr also carries
+// the browser's own zoom, so Cmd +/- doesn't break it.
+// ponytail: assumes macOS "Default" display scaling, and 96 px/in on non-Retina
+// monitors; add a hold-up-a-ruler calibration if other screens matter.
+const RETINA_PPI = 254;
+export const actualZoom = (dpr = window.devicePixelRatio || 1) =>
+  (dpr >= 1.5 ? RETINA_PPI : 96) / dpr / PX_PER_INCH;
+
 export function svgNS(tag) {
   return document.createElementNS('http://www.w3.org/2000/svg', tag);
 }

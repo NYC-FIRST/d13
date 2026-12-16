@@ -2,7 +2,7 @@
 // artboard.js — viewport (zoom/pan/fit/1:1), grid, shape rendering, coord math
 // =============================================================================
 import { store } from './state.js';
-import { svgNS, setAttrs, inToPx, pxToIn, clamp, fmtIn, snap as snapVal, applyPathCorners, rotatedCorners, roundedPolygonPath, polygonPoints, starPoints, shapeTransform } from './utils.js';
+import { svgNS, setAttrs, inToPx, pxToIn, actualZoom, clamp, fmtIn, snap as snapVal, applyPathCorners, rotatedCorners, roundedPolygonPath, polygonPoints, starPoints, shapeTransform } from './utils.js';
 import { resolveAppearance } from './process-registry.js';
 
 const MIN_ZOOM = 0.1;
@@ -30,9 +30,9 @@ class Artboard {
   _init() {
     document.getElementById('zoom-in').onclick  = () => this.zoomBy(1.25);
     document.getElementById('zoom-out').onclick = () => this.zoomBy(0.8);
-    document.getElementById('zoom-level').onclick = () => this.setZoom(1, true);
+    document.getElementById('zoom-level').onclick = () => this.actualSize();
     document.getElementById('fit-btn').onclick  = () => this.fit();
-    document.getElementById('actual-btn').onclick = () => this.setZoom(1, true);
+    document.getElementById('actual-btn').onclick = () => this.actualSize();
 
     // Artboard size inputs
     const wIn = document.getElementById('ab-w');
@@ -122,7 +122,7 @@ class Artboard {
     const r = this.canvasArea.getBoundingClientRect();
     if (r.width > 0 && r.height > 0) {
       const margin = inToPx(0.25);
-      store.patch(st => { st.viewport.zoom = 1; st.viewport.panX = margin; st.viewport.panY = margin; }, 'init');
+      store.patch(st => { st.viewport.zoom = actualZoom(); st.viewport.panX = margin; st.viewport.panY = margin; }, 'init');
     } else {
       requestAnimationFrame(() => this._deferredInit());
     }
@@ -146,6 +146,9 @@ class Artboard {
       store.patch(st => st.viewport.zoom = newZoom, 'zoom');
     }
   }
+
+  // 100% = real inches on screen, as in Illustrator
+  actualSize() { this.setZoom(actualZoom(), true); }
 
   zoomBy(f) { this.setZoom(store.get().viewport.zoom * f, true); }
 
@@ -238,7 +241,7 @@ class Artboard {
     this.wrap.style.width  = inToPx(s.artboard.w) * z + 'px';
     this.wrap.style.height = inToPx(s.artboard.h) * z + 'px';
     this.stage.style.transform = `translate(${s.viewport.panX}px, ${s.viewport.panY}px)`;
-    this.zoomLevelEl.textContent = Math.round(s.viewport.zoom * 100) + '%';
+    this.zoomLevelEl.textContent = this.statusZoom.textContent = Math.round(s.viewport.zoom / actualZoom() * 100) + '%';
   }
 
   _renderGrid() {
@@ -800,7 +803,6 @@ class Artboard {
 
   _updateStatus() {
     const s = store.get();
-    this.statusZoom.textContent = Math.round(s.viewport.zoom * 100) + '%';
     if (document.activeElement !== this.abWInput) this.abWInput.value = s.artboard.w;
     if (document.activeElement !== this.abHInput) this.abHInput.value = s.artboard.h;
   }
