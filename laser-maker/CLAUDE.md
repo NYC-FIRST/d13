@@ -136,7 +136,9 @@ Shapes stored in `state.shapes` array. Each shape has:
 - Type-specific fields (e.g. `points` for polygon, `d` for path, `content`/`font` for text)
 - `attrs.flipX` (text/image/rawsvg only) — a true mirror set by Reflect. These types can't bake a mirror into their own geometry; everything else (paths, rects, polygons, stars…) reflects by rewriting coordinates and never gets the flag.
 
-**Rotation + mirror transform.** Rotation pivots on the geometry bbox center. Build a shape's node transform with `shapeTransform(sh, bbox)` (utils.js) — rotate, then `flipX` about the same center — never a hand-written `rotate(...)`, or mirrored shapes render unmirrored. Canvas (`_applyNodeRotation`) and export use it. Code that turns these shapes into paths must bake the flip itself: `outlineText()` and `traceImage()` do; SVG import reads a mirrored `<image>` back from its negative determinant. Reflect math: mirror across α ∘ rotate θ = rotate(2α−θ+180) ∘ flipX, so Reflect sets that rotation, toggles `flipX` and moves only the center. Stars/odd polygons use the same +180 (they're symmetric about their vertical axis, so no flag), and since their bbox center ≠ `(cx,cy)`, resize/reflect go through `fitRegularToBBox()` and pivot compensation, never `cx,cy = bbox center`.
+**Rotation + mirror transform.** Rotation pivots on the geometry bbox center. Build a shape's node transform with `shapeTransform(sh, bbox)` (utils.js) — rotate, then `flipX` about the same center — never a hand-written `rotate(...)`, or mirrored shapes render unmirrored. Canvas (`_applyNodeRotation`) and export use it. Code that turns these shapes into paths must bake the flip itself: `outlineText()` and `traceImage()` do; SVG import reads a mirrored `<image>` back from its negative determinant. Reflect math: mirror across α ∘ rotate θ = rotate(2α−θ+180) ∘ flipX, so Reflect sets that rotation, toggles `flipX` and moves only the center. Stars/odd polygons use the same +180 (they're symmetric about their vertical axis, so no flag), and since their bbox center ≠ `(cx,cy)`, resize/reflect go through `fitPolyToBBox()` and pivot compensation, never `cx,cy = bbox center`.
+
+**Stretching (W/H fields and drag).** One engine in `select.js`: `_scaleShape(sh, snap, b, nb)`, always computed from a snapshot. The inspector calls `fieldBBox` / `setFieldBBox` / `rotateTogether`; drag calls the same code. Uneven W/H on a shape at an odd angle needs a slant, so (as in Illustrator) it is expanded to a `path` via `outlineItem()` (pathops.js); at 0/90/180/270° or with equal scale it keeps its type. An unevenly stretched rotated group hands its rotation to its children. Text, images and clipped groups can't slant, so at odd angles they only get close to the typed size. `_pageBBox` measures odd-angle shapes by their real outline; the cached group `_bbox` stays corner-based because it is the group's rotation pivot (tightening it would move saved designs). With 2+ shapes the R field shows 0 and turns everything by the typed amount around the shared center.
 
 ### Raster Image Import
 
@@ -269,11 +271,11 @@ V = object-level (move/resize/rotate, all corners uniform). A = anchor-level (mo
 
 ### Polygon Tool
 
-`type: 'polygon'`, attrs: `{ cx, cy, r, sides, cornerRadius, cornerRadii? }`. Inspector panel shows Sides (3–64). Default 6 sides, 0 corner radius.
+`type: 'polygon'`, attrs: `{ cx, cy, r, sides, cornerRadius, cornerRadii?, ky? }`. `ky` = height stretch (vertical radius = `r * ky`, absent = regular). Inspector panel shows Sides (3–64). Default 6 sides, 0 corner radius.
 
 ### Star Tool
 
-`type: 'star'`, attrs: `{ cx, cy, r, points, innerRatio, outerCornerR, innerCornerR, cornerRadii? }`. Outer radius `r`, inner radius `r * innerRatio`. Inspector panel shows Points (3–20) and Inner Ratio (0.05–0.95). Default 5 points, 0.4 inner ratio, 0 corner radii. Drag-from-center like polygon.
+`type: 'star'`, attrs: `{ cx, cy, r, points, innerRatio, outerCornerR, innerCornerR, cornerRadii?, ky? }` (`ky` as for polygon). Outer radius `r`, inner radius `r * innerRatio`. Inspector panel shows Points (3–20) and Inner Ratio (0.05–0.95). Default 5 points, 0.4 inner ratio, 0 corner radii. Drag-from-center like polygon.
 
 ### Corner Rounding Panel
 

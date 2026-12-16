@@ -4,11 +4,12 @@
 import { store, removeIdsFromGroups } from './state.js';
 import { tools } from './tools.js';
 import { artboard } from './artboard.js';
-import { svgNS, setAttrs, rotatePoint, rotatedCorners, rectToPathData, getPathCornerInfos, getPolyCornerInfos, deepCloneWithNewIds, pxToIn, inToPx, polygonPoints, starPoints, scalePathD, scaleRect, applyPathCorners, fitRegularToBBox } from './utils.js';
+import { svgNS, setAttrs, rotatePoint, rotatedCorners, rectToPathData, getPathCornerInfos, getPolyCornerInfos, deepCloneWithNewIds, pxToIn, inToPx, polygonPoints, starPoints, scalePathD, scaleRect, applyPathCorners, fitPolyToBBox } from './utils.js';
 import { computeSnap, computePointSnap, renderGuides, clearGuides } from './guides.js';
 import { enterTextEdit } from './type.js';
 import { enterIsolation, exitIsolation } from './group.js';
 import { applyMatrixToD } from './expand-svg.js';
+import { outlineItem } from './pathops.js';
 
 const HANDLE_SIZE  = 8;     // CSS px
 const ROT_OFFSET   = 22;    // CSS px above bbox
@@ -351,17 +352,7 @@ tools.register('select', {
       this._startPt = raw;
       this._target = sh;
       this._origBBox = artboard.getShapeBBox(sh);
-      if (sh.type === 'group') {
-        this._orig = null;
-        this._origClip = sh.clipRect ? { ...sh.clipRect } : null;
-        this._origChildren = sh.children.map(c => ({
-          snap: snapshotGeom(c),
-          bbox: { ...artboard.getShapeBBox(c) },
-        }));
-      } else {
-        this._orig = snapshotGeom(sh);
-        this._origChildren = null;
-      }
+      this._orig = snapshotGeom(sh);
     } else {
       // Multi-select resize
       this._mode = 'resize';
@@ -396,31 +387,8 @@ tools.register('select', {
 
       const { nx, ny, nw, nh } = _resizeBBox(h, b, snapped, { shift: event.shiftKey, alt: event.altKey });
 
-      if (sh.type === 'group') {
-        // Scale group children proportionally using pre-captured snapshots
-        const ob = this._origBBox;
-        const gsx = Math.max(0.0001, ob.w) > 0 ? nw / Math.max(0.0001, ob.w) : 1;
-        const gsy = Math.max(0.0001, ob.h) > 0 ? nh / Math.max(0.0001, ob.h) : 1;
-        store.patch(() => {
-          const live = store.findShape(sh.id);
-          if (!live) return;
-          for (let i = 0; i < (this._origChildren || []).length; i++) {
-            const child = live.children[i];
-            if (!child) continue;
-            const { snap, bbox: cb } = this._origChildren[i];
-            setGeomFromBBox(child, snap, {
-              x: nx + (cb.x - ob.x) * gsx,
-              y: ny + (cb.y - ob.y) * gsy,
-              w: Math.max(0.0001, cb.w * gsx),
-              h: Math.max(0.0001, cb.h * gsy),
-            });
-          }
-          if (this._origClip) live.clipRect = scaleRect(this._origClip, ob, { x: nx, y: ny, w: nw, h: nh });
-        }, 'transform');
-      } else {
-        setGeomFromBBox(sh, this._orig, { x: nx, y: ny, w: nw, h: nh });
-        store.patch(() => {}, 'transform');
-      }
+      setGeomFromBBox(store.findShape(sh.id), this._orig, { x: nx, y: ny, w: nw, h: nh });
+      store.patch(() => {}, 'transform');
     } else {
       // Multi-select: scale all shapes proportionally within compound bbox
       let snapped;
@@ -433,7 +401,8 @@ tools.register('select', {
         snapped = artboard.snapPoint(raw);
       }
       const { nx, ny, nw, nh } = _resizeBBox(h, b, snapped, { shift: event.shiftKey, alt: event.altKey });
-      store.patch(() => _scaleMulti(this._origs, b, { x: nx, y: ny, w: nw, h: nh }), 'transform');
+      const nb = { x: nx, y: ny, w: nw, h: nh };
+      store.patch(() => this._origs.forEach(o => _scaleShape(store.findShape(o.id), o.snap, b, nb)), 'transform');
     }
   },
   _doRotate(raw, event) {
@@ -1383,42 +1352,48 @@ function drawSingleSelection(sh, b) {
   updateStatusSel();
 }
 
-export function computeCompoundBBox(shapes) {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const sh of shapes) {
-    const b = artboard.getShapeBBox(sh);
-    if (sh.rotation) {
-      for (const p of rotatedCorners(b, sh.rotation)) {
-        if (p.x < minX) minX = p.x; if (p.y < minY) minY = p.y;
-        if (p.x > maxX) maxX = p.x; if (p.y > maxY) maxY = p.y;
-      }
-    } else {
-      if (b.x < minX) minX = b.x; if (b.y < minY) minY = b.y;
-      if (b.x + b.w > maxX) maxX = b.x + b.w; if (b.y + b.h > maxY) maxY = b.y + b.h;
-    }
+function _union(boxes) {
+  const x = Math.min(...boxes.map(b => b.x)), y = Math.min(...boxes.map(b => b.y));
+  return { x, y, w: Math.max(...boxes.map(b => b.x + b.w)) - x, h: Math.max(...boxes.map(b => b.y + b.h)) - y };
+}
+const _center = b => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+const _isQuarterTurn = deg => Math.abs(deg / 90 - Math.round(deg / 90)) < 1e-6;
+
+// Box around a shape as it sits on the page. At odd angles it hugs the real outline:
+// the rotated corners of a circle's or star's box stick out past the shape itself.
+function _pageBBox(sh) {
+  const b = artboard.getShapeBBox(sh), rot = sh.rotation || 0;
+  // ponytail: a clipped group uses its visible box's corners, loose at odd angles.
+  if (sh.type === 'group' && !sh.clipRect && sh.children.length) {
+    return _union(sh.children.map(c => _pageBBox(rot ? _spun(c, rot, _center(b)) : c)));
   }
-  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+  if (!rot) return b;
+  const item = _isQuarterTurn(rot) ? null : outlineItem(sh);
+  if (item) {
+    const { x, y, width, height } = item.bounds;
+    item.remove();
+    return { x, y, w: width, h: height };
+  }
+  return _union(rotatedCorners(b, rot).map(p => ({ ...p, w: 0, h: 0 })));
+}
+
+function computeCompoundBBox(shapes) {
+  return _union(shapes.map(_pageBBox));
+}
+
+// The box the inspector's X/Y/W/H describe: one shape = its own unrotated box,
+// several = the box around all of them.
+export function fieldBBox(shapes) {
+  if (shapes.length > 1) return computeCompoundBBox(shapes);
+  const sh = shapes[0];
+  return sh.type === 'group' && !sh.clipRect && sh.children.length
+    ? computeCompoundBBox(sh.children) : artboard.getShapeBBox(sh);
 }
 
 function drawMultiSelection(items) {
+  if (!items.length) { updateStatusSel(); return; }
   const z = store.get().viewport.zoom;
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const { sh, b } of items) {
-    // account for rotation by using rotated corners
-    if (sh.rotation) {
-      const corners = rotatedCorners(b, sh.rotation);
-      for (const p of corners) {
-        if (p.x < minX) minX = p.x;
-        if (p.y < minY) minY = p.y;
-        if (p.x > maxX) maxX = p.x;
-        if (p.y > maxY) maxY = p.y;
-      }
-    } else {
-      if (b.x < minX) minX = b.x;
-      if (b.y < minY) minY = b.y;
-      if (b.x + b.w > maxX) maxX = b.x + b.w;
-      if (b.y + b.h > maxY) maxY = b.y + b.h;
-    }
     // per-shape outline (thin)
     const o = svgNS('rect');
     setAttrs(o, { x: b.x, y: b.y, width: b.w, height: b.h, class: 'sel-box' });
@@ -1429,8 +1404,7 @@ function drawMultiSelection(items) {
     overlay.appendChild(o);
   }
 
-  if (minX === Infinity) { updateStatusSel(); return; }
-  const gb = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+  const gb = computeCompoundBBox(items.map(i => i.sh));
   const hs = HANDLE_SIZE / z;
 
   // Compound bbox
@@ -2245,34 +2219,106 @@ export function nudgeShape(sh, dx, dy) {
 }
 
 function _multiOrigs(shapes) {
-  return shapes.map(sh => ({ id: sh.id, snap: snapshotGeom(sh), bbox: { ...artboard.getShapeBBox(sh) } }));
+  return shapes.map(sh => ({ id: sh.id, snap: snapshotGeom(sh) }));
 }
 
-// Scale several shapes together so their compound bbox goes from b to nb.
-// A rotated shape's own width/height axes don't line up with the page, so each
-// takes the page scale along its direction (at 90° they swap).
-// ponytail: exact at 0/90/180/270° or uniform scale; other angles would need shear.
-function _scaleMulti(origs, b, nb) {
-  const sx = nb.w / Math.max(0.0001, b.w), sy = nb.h / Math.max(0.0001, b.h);
-  for (const o of origs) {
-    const sh = store.findShape(o.id);
-    if (!sh) continue;
-    const a = (o.snap.rotation || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
-    const w = Math.max(0.0001, o.bbox.w * Math.hypot(sx * c, sy * s));
-    const h = Math.max(0.0001, o.bbox.h * Math.hypot(sx * s, sy * c));
-    const cx = nb.x + (o.bbox.x + o.bbox.w / 2 - b.x) * sx;
-    const cy = nb.y + (o.bbox.y + o.bbox.h / 2 - b.y) * sy;
-    setGeomFromBBox(sh, o.snap, { x: cx - w / 2, y: cy - h / 2, w, h });
+// Geometry-only copy of a shape moved by (dx,dy), cached bboxes included.
+function _shifted(sh, dx, dy) {
+  const move = r => r && { ...r, x: r.x + dx, y: r.y + dy };
+  const c = { type: sh.type, rotation: sh.rotation || 0, attrs: { ...sh.attrs }, _bbox: move(sh._bbox), clipRect: move(sh.clipRect) };
+  if (sh.type === 'group') c.children = sh.children.map(k => _shifted(k, dx, dy));
+  else translateShape(c, sh, dx, dy);
+  return c;
+}
+
+// Geometry-only copy turned by deg around page point p.
+function _spun(sh, deg, p) {
+  const c = _center(artboard.getShapeBBox(sh)), q = rotatePoint(c.x, c.y, p.x, p.y, deg);
+  const out = _shifted(sh, q.x - c.x, q.y - c.y);
+  out.rotation += deg;
+  return out;
+}
+
+// Stretch one shape the way the page stretches from box b to box nb. Always computed
+// from snap, so it can run on every drag frame. A shape at an odd angle has to slant
+// when width and height change by different amounts, so (as in Illustrator) it is
+// expanded to a path; every other case keeps its type.
+// ponytail: text, images and clipped groups can't slant — they get the closest size instead.
+function _scaleShape(sh, snap, b, nb) {
+  if (!sh) return;
+  const sx = b.w > 1e-4 ? nb.w / b.w : 1, sy = b.h > 1e-4 ? nb.h / b.h : 1;
+  const tx = nb.x - b.x * sx, ty = nb.y - b.y * sy;
+  const rot = snap.rotation || 0, box = artboard.getShapeBBox(snap), c = _center(box);
+  sh.type = snap.type;       // a previous frame may have expanded it
+  sh.rotation = rot;
+  if (snap.type !== 'group') sh.attrs = { ...snap.attrs };
+
+  const uneven = Math.abs(sx - sy) > 1e-6 * Math.max(sx, sy);
+  if (uneven && rot && snap.type === 'group' && !snap.clipRect) {
+    // Hand the group's rotation to its children: its pivot is its box center, which
+    // moves when they slant.
+    sh.rotation = 0;
+    snap.children.forEach((k, i) => _scaleShape(sh.children[i], _spun(k, rot, c), b, nb));
+    return;
   }
+  if (uneven && !_isQuarterTurn(rot)) {
+    if (snap.type === 'line') {
+      const { x1, y1, x2, y2 } = snap.attrs;
+      const p = rotatePoint(x1, y1, c.x, c.y, rot), q = rotatePoint(x2, y2, c.x, c.y, rot);
+      Object.assign(sh.attrs, { x1: p.x * sx + tx, y1: p.y * sy + ty, x2: q.x * sx + tx, y2: q.y * sy + ty });
+      sh.rotation = 0;
+      return;
+    }
+    const item = outlineItem(snap);
+    if (item) {
+      sh.type = 'path';
+      sh.rotation = 0;
+      sh.attrs = { d: applyMatrixToD(item.pathData, [sx, 0, 0, sy, tx, ty]) };
+      if (snap.attrs.fillRule) sh.attrs.fillRule = snap.attrs.fillRule;
+      item.remove();
+      return;
+    }
+  }
+  // The shape's own width/height axes take the page scale along their direction
+  // (at 90° they swap).
+  const a = rot * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
+  const w = Math.max(0.0001, box.w * Math.hypot(sx * cos, sy * sin));
+  const h = Math.max(0.0001, box.h * Math.hypot(sx * sin, sy * cos));
+  setGeomFromBBox(sh, snap, { x: c.x * sx + tx - w / 2, y: c.y * sy + ty - h / 2, w, h });
 }
 
-// Inspector X/Y/W/H with 2+ shapes selected: same math as dragging the box.
-export function resizeSelectionTo(shapes, nb) {
-  const b = computeCompoundBBox(shapes), origs = _multiOrigs(shapes);
-  store.commit(() => _scaleMulti(origs, b, nb), 'transform-input');
+// Inspector X/Y/W/H. nb replaces fieldBBox(shapes); rot applies to a single shape.
+export function setFieldBBox(shapes, nb, rot) {
+  const b = fieldBBox(shapes), origs = _multiOrigs(shapes);
+  store.commit(() => {
+    if (origs.length > 1) { origs.forEach(o => _scaleShape(store.findShape(o.id), o.snap, b, nb)); return; }
+    const sh = store.findShape(origs[0].id);
+    setGeomFromBBox(sh, origs[0].snap, nb, b);
+    sh.rotation = rot;
+  }, 'transform-input');
 }
 
-function setGeomFromBBox(sh, snap, nb) {
+// Inspector R / quick-rotate with 2+ shapes: turn them together around their shared
+// center. The box changes shape as they turn, so repeat turns reuse the first center;
+// otherwise 45 then -45 would not come back to the start.
+let _lastSpin = null;
+export function rotateTogether(shapes, deg) {
+  const ids = shapes.map(sh => sh.id), b = computeCompoundBBox(shapes);
+  const again = _lastSpin && _lastSpin.ids === ids.join() && ['x', 'y', 'w', 'h'].every(k => Math.abs(_lastSpin.box[k] - b[k]) < 0.05);
+  const p = again ? _lastSpin.p : _center(b);
+  store.commit(() => {
+    for (const id of ids) {
+      const sh = store.findShape(id), c = _center(artboard.getShapeBBox(sh));
+      const q = rotatePoint(c.x, c.y, p.x, p.y, deg);
+      translateShape(sh, snapshotGeom(sh), q.x - c.x, q.y - c.y);
+      sh.rotation = (((sh.rotation || 0) + deg) % 360 + 360) % 360;
+    }
+  }, 'transform-input');
+  _lastSpin = { ids: ids.join(), p, box: computeCompoundBBox(ids.map(id => store.findShape(id))) };
+}
+
+// ob: the box nb replaces, for groups (default: the group's cached bbox).
+function setGeomFromBBox(sh, snap, nb, ob = snap._bbox || sh._bbox || { x: 0, y: 0, w: 1, h: 1 }) {
   switch (sh.type) {
     case 'rect': {
       sh.attrs.x = nb.x; sh.attrs.y = nb.y; sh.attrs.w = nb.w; sh.attrs.h = nb.h;
@@ -2307,8 +2353,8 @@ function setGeomFromBBox(sh, snap, nb) {
     }
     case 'polygon':
     case 'star': {
-      Object.assign(sh.attrs, { cx: snap.attrs.cx, cy: snap.attrs.cy, r: snap.attrs.r });
-      fitRegularToBBox(sh.attrs, sh.type === 'star' ? starPoints(snap.attrs) : polygonPoints(snap.attrs), nb);
+      Object.assign(sh.attrs, { cx: snap.attrs.cx, cy: snap.attrs.cy, r: snap.attrs.r, ky: snap.attrs.ky });
+      fitPolyToBBox(sh.attrs, sh.type === 'star' ? starPoints(snap.attrs) : polygonPoints(snap.attrs), nb);
       break;
     }
     case 'text': {
@@ -2326,7 +2372,6 @@ function setGeomFromBBox(sh, snap, nb) {
       break;
     }
     case 'path': {
-      const ob = snap._bbox || sh._bbox || { x: 0, y: 0, w: 1, h: 1 };
       sh.attrs.d = scalePathD(snap.attrs.d, ob, nb);
       if (snap.attrs.corners) {
         const psx = ob.w > 0 ? nb.w / ob.w : 1;
@@ -2339,27 +2384,9 @@ function setGeomFromBBox(sh, snap, nb) {
       break;
     }
     case 'group': {
-      // Scale children from the drag-start SNAPSHOT, not live state. Reading
-      // sh._bbox / live child bboxes here re-measured geometry the previous
-      // pointermove already scaled, so the scale compounded frame-to-frame
-      // (nested groups grew instead of shrank / diverged). snap is recursive
-      // (see snapshotGeom) and carries each level's original _bbox, mirroring
-      // the stable top-level group branch in _doResize.
-      const ob = snap._bbox || sh._bbox || { x: 0, y: 0, w: 1, h: 1 };
-      const gsx = ob.w > 0 ? nb.w / ob.w : 1;
-      const gsy = ob.h > 0 ? nb.h / ob.h : 1;
-      for (let i = 0; i < sh.children.length; i++) {
-        const child = sh.children[i];
-        const csnap = snap.children && snap.children[i];
-        const cb = csnap && csnap._bbox;
-        if (!csnap || !cb) continue;
-        setGeomFromBBox(child, csnap, {
-          x: nb.x + (cb.x - ob.x) * gsx,
-          y: nb.y + (cb.y - ob.y) * gsy,
-          w: Math.max(0.0001, cb.w * gsx),
-          h: Math.max(0.0001, cb.h * gsy),
-        });
-      }
+      // From the drag-start SNAPSHOT, not live state: live bboxes were already
+      // scaled by the previous pointermove, so the scale would compound.
+      snap.children.forEach((k, n) => _scaleShape(sh.children[n], k, ob, nb));
       if (snap.clipRect) sh.clipRect = scaleRect(snap.clipRect, ob, nb);
       break;
     }

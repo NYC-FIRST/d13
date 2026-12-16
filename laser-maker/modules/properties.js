@@ -3,11 +3,11 @@
 // =============================================================================
 import { store } from './state.js';
 import { artboard } from './artboard.js';
-import { inToPx, pxToIn, round, scalePathD, scaleRect, uid, fitRegularToBBox, polygonPoints, starPoints } from './utils.js';
+import { inToPx, pxToIn, round, uid } from './utils.js';
 import { PROCESS_DEFINITIONS, normalizeForProcess } from './process-registry.js';
 import { quickFlip } from './reflect.js';
 import { defaultEtchParams } from './image-filters.js';
-import { getCornerUIState, setCornerRadiusIn, computeCompoundBBox, resizeSelectionTo } from './select.js';
+import { getCornerUIState, setCornerRadiusIn, fieldBBox, setFieldBBox, rotateTogether } from './select.js';
 
 const fillColor       = document.getElementById('fill-color');
 const fillSwatchWrap  = document.getElementById('fill-swatch-wrap');
@@ -445,21 +445,13 @@ function syncFromState() {
   }
 
   // bounding box across selection
-  if (sel.length === 1) {
-    const b = artboard.getShapeBBox(sel[0]);
-    tX.value = round(pxToIn(b.x), 3);
-    tY.value = round(pxToIn(b.y), 3);
-    tW.value = round(pxToIn(b.w), 3);
-    tH.value = round(pxToIn(b.h), 3);
-    tR.value = round(sel[0].rotation || 0, 1);
-  } else {
-    const b = computeCompoundBBox(sel);
-    tX.value = round(pxToIn(b.x), 3);
-    tY.value = round(pxToIn(b.y), 3);
-    tW.value = round(pxToIn(b.w), 3);
-    tH.value = round(pxToIn(b.h), 3);
-    tR.value = '';
-  }
+  const b = fieldBBox(sel);
+  tX.value = round(pxToIn(b.x), 3);
+  tY.value = round(pxToIn(b.y), 3);
+  tW.value = round(pxToIn(b.w), 3);
+  tH.value = round(pxToIn(b.h), 3);
+  // Several shapes have no one angle: show 0, and a typed angle turns them by that much.
+  tR.value = sel.length === 1 ? round(sel[0].rotation || 0, 1) : 0;
   syncing = false;
 }
 
@@ -714,10 +706,6 @@ foldAlignCtrBtn.addEventListener('click', () => _setFoldDash('align', 'centered'
 function selectedShapes() {
   return store.get().selection.map(id => store.findShape(id)).filter(Boolean);
 }
-// The box the X/Y/W/H fields describe (what syncFromState shows).
-function selectionBBox(sel) {
-  return sel.length === 1 ? artboard.getShapeBBox(sel[0]) : computeCompoundBBox(sel);
-}
 
 function applyTransform() {
   if (syncing) return;
@@ -726,7 +714,7 @@ function applyTransform() {
 
   // Fields show rounded values. One still showing the shape's rounded value was
   // not edited, so keep the exact geometry (moving a part must not resize it).
-  const cur = selectionBBox(sel);
+  const cur = fieldBBox(sel);
   const read = (input, px) => {
     const v = parseFloat(input.value);
     return !Number.isFinite(v) || v === round(pxToIn(px), 3) ? px : inToPx(v); // blank = unchanged
@@ -735,89 +723,20 @@ function applyTransform() {
   const y = read(tY, cur.y);
   const w = Math.max(0.0001, read(tW, cur.w));
   const h = Math.max(0.0001, read(tH, cur.h));
-  if (sel.length > 1) { resizeSelectionTo(sel, { x, y, w, h }); return; }
-
-  const sh = sel[0];
   let rot = parseFloat(tR.value) || 0;
-  if (rot === round(sh.rotation || 0, 1)) rot = sh.rotation || 0;
-
-  store.commit(() => {
-    const live = store.findShape(sh.id);
-    if (!live) return;
-    const bb = artboard.getShapeBBox(live);
-    applyBBox(live, { x: bb.x, y: bb.y, w: bb.w, h: bb.h }, { x, y, w, h });
-    live.rotation = rot;
-  }, 'transform-input');
+  // Several shapes: R shows 0 and a typed angle turns them by that much.
+  if (sel.length > 1 && rot) { rotateTogether(sel, rot); return; }
+  if (rot === round(sel[0].rotation || 0, 1)) rot = sel[0].rotation || 0;
+  setFieldBBox(sel, { x, y, w, h }, rot);
 }
 
-function applyBBox(sh, ob, nb) {
-  switch (sh.type) {
-    case 'rect': {
-      sh.attrs.x = nb.x; sh.attrs.y = nb.y; sh.attrs.w = nb.w; sh.attrs.h = nb.h;
-      const half = Math.min(nb.w, nb.h) / 2;
-      const rsx = ob.w > 0 ? nb.w / ob.w : 1;
-      const rsy = ob.h > 0 ? nb.h / ob.h : 1;
-      const rsc = Math.min(rsx, rsy);
-      if (sh.attrs.rx != null) sh.attrs.rx = Math.min(sh.attrs.rx * rsc, half);
-      for (const k of ['r_nw', 'r_ne', 'r_se', 'r_sw']) {
-        if (sh.attrs[k] != null) sh.attrs[k] = Math.min(sh.attrs[k] * rsc, half);
-      }
-      break;
-    }
-    case 'image': sh.attrs.x = nb.x; sh.attrs.y = nb.y; sh.attrs.w = nb.w; sh.attrs.h = nb.h; break;
-    case 'ellipse': sh.attrs.cx = nb.x + nb.w/2; sh.attrs.cy = nb.y + nb.h/2; sh.attrs.rx = nb.w/2; sh.attrs.ry = nb.h/2; break;
-    case 'line': {
-      const sx = nb.w / Math.max(0.0001, ob.w), sy = nb.h / Math.max(0.0001, ob.h);
-      sh.attrs.x1 = nb.x + (sh.attrs.x1 - ob.x) * sx;
-      sh.attrs.y1 = nb.y + (sh.attrs.y1 - ob.y) * sy;
-      sh.attrs.x2 = nb.x + (sh.attrs.x2 - ob.x) * sx;
-      sh.attrs.y2 = nb.y + (sh.attrs.y2 - ob.y) * sy;
-      break;
-    }
-    case 'polygon': fitRegularToBBox(sh.attrs, polygonPoints(sh.attrs), nb); break;
-    case 'star':    fitRegularToBBox(sh.attrs, starPoints(sh.attrs), nb); break;
-    case 'text': {
-      const scale = nb.h / Math.max(1, ob.h);
-      sh.attrs.size = Math.max(2, sh.attrs.size * scale);
-      sh.attrs.x = nb.x; sh.attrs.y = nb.y;
-      break;
-    }
-    case 'path': {
-      sh.attrs.d = scalePathD(sh.attrs.d, ob, nb);
-      if (sh.attrs.corners) {
-        const psx = ob.w > 0 ? nb.w / ob.w : 1;
-        const psy = ob.h > 0 ? nb.h / ob.h : 1;
-        const psc = Math.min(psx, psy);
-        const scaled = {};
-        for (const [k, v] of Object.entries(sh.attrs.corners)) scaled[k] = v * psc;
-        sh.attrs.corners = scaled;
-      }
-      break;
-    }
-    case 'group': {
-      const gsx = ob.w > 0 ? nb.w / ob.w : 1;
-      const gsy = ob.h > 0 ? nb.h / ob.h : 1;
-      for (const child of sh.children) {
-        const cb = artboard.getShapeBBox(child);
-        applyBBox(child, cb, {
-          x: nb.x + (cb.x - ob.x) * gsx,
-          y: nb.y + (cb.y - ob.y) * gsy,
-          w: Math.max(0.0001, cb.w * gsx),
-          h: Math.max(0.0001, cb.h * gsy),
-        });
-      }
-      if (sh.clipRect) sh.clipRect = scaleRect(sh.clipRect, ob, nb);
-      break;
-    }
-  }
-}
 // When locked, editing W/H scales the partner field proportionally before
-// applyTransform reads both. ponytail: wrapper on W/H change, applyBBox untouched.
+// applyTransform reads both.
 function constrainPartner(changed) {
   if (!lockAspect) return;
   const sel = selectedShapes();
   if (!sel.length) return;
-  const bb = selectionBBox(sel);
+  const bb = fieldBBox(sel);
   if (!(bb.w > 0) || !(bb.h > 0)) return; // degenerate ratio guard
   if (changed === tW) {
     tH.value = (parseFloat(tW.value) || 0) * (bb.h / bb.w);

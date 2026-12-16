@@ -45,6 +45,10 @@ function shapeToPaper(sh) {
   return p;
 }
 
+// Real outline of one shape (rotation and rounding baked in) as a paper item, or null
+// (text, image, paper not loaded). Caller removes it.
+export function outlineItem(sh) { return ensurePaper() ? shapeToPaper(sh) : null; }
+
 // Boolean-op input: one paper PathItem per selected shape. Groups (and nested
 // groups, e.g. expanded/ungrouped text) collapse to their combined geometry via
 // collectPaperPaths, so unite/subtract/intersect work on them like any path.

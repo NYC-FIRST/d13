@@ -46,13 +46,14 @@ export function snap(value, step) {
 
 // Vertex points for polygon/star shapes. Was copy-pasted in
 // artboard / pathops / shapebuilder; single home now. attrs: {cx,cy,r,sides}
-// for polygon, {cx,cy,r,points,innerRatio} for star.
+// for polygon, {cx,cy,r,points,innerRatio} for star. Optional ky stretches the height
+// (vertical radius = r * ky), so a squashed star keeps its points / sides editable.
 export function polygonPoints(a) {
   const n = Math.max(3, a.sides | 0);
   const pts = [], start = -Math.PI / 2;
   for (let i = 0; i < n; i++) {
     const ang = start + i * 2 * Math.PI / n;
-    pts.push({ x: a.cx + a.r * Math.cos(ang), y: a.cy + a.r * Math.sin(ang) });
+    pts.push({ x: a.cx + a.r * Math.cos(ang), y: a.cy + a.r * (a.ky ?? 1) * Math.sin(ang) });
   }
   return pts;
 }
@@ -64,23 +65,25 @@ export function starPoints(a) {
   for (let i = 0; i < n * 2; i++) {
     const ang = start + i * Math.PI / n;
     const rad = i % 2 === 0 ? a.r : ri;
-    pts.push({ x: a.cx + rad * Math.cos(ang), y: a.cy + rad * Math.sin(ang) });
+    pts.push({ x: a.cx + rad * Math.cos(ang), y: a.cy + rad * (a.ky ?? 1) * Math.sin(ang) });
   }
   return pts;
 }
 
-// Fit a polygon/star into bbox nb, uniform scale. Its tight bbox is not centered on
-// (cx,cy) (a star's top tip is r out, its bottom tips ~0.81r), so map by offset from
-// the bbox center rather than setting cx,cy = nb center.
-export function fitRegularToBBox(a, pts, nb) {
+// Fit a polygon/star into bbox nb. Its tight bbox is not centered on (cx,cy) (a
+// star's top tip is r out, its bottom tips ~0.81r), so map by offset from the bbox
+// center rather than setting cx,cy = nb center.
+export function fitPolyToBBox(a, pts, nb) {
   const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
   const ox = Math.min(...xs), oy = Math.min(...ys);
   const ow = Math.max(...xs) - ox, oh = Math.max(...ys) - oy;
-  const s = Math.min(ow > 0 ? nb.w / ow : Infinity, oh > 0 ? nb.h / oh : Infinity);
-  const k = Number.isFinite(s) ? s : 1;
-  a.cx = nb.x + nb.w / 2 + (a.cx - (ox + ow / 2)) * k;
-  a.cy = nb.y + nb.h / 2 + (a.cy - (oy + oh / 2)) * k;
-  a.r *= k;
+  if (!(ow > 0) || !(oh > 0)) return;
+  const kx = nb.w / ow, ky = nb.h / oh;
+  a.cx = nb.x + nb.w / 2 + (a.cx - (ox + ow / 2)) * kx;
+  a.cy = nb.y + nb.h / 2 + (a.cy - (oy + oh / 2)) * ky;
+  a.r *= kx;
+  const stretch = (a.ky ?? 1) * ky / kx;
+  if (Math.abs(stretch - 1) < 1e-6) delete a.ky; else a.ky = stretch;
 }
 
 // Node transform for a shape whose geometry bbox is b: rotation about the bbox
