@@ -447,10 +447,10 @@ function syncFromState() {
   // bounding box across selection
   if (sel.length === 1) {
     const b = artboard.getShapeBBox(sel[0]);
-    tX.value = round(pxToIn(b.x), 2);
-    tY.value = round(pxToIn(b.y), 2);
-    tW.value = round(pxToIn(b.w), 2);
-    tH.value = round(pxToIn(b.h), 2);
+    tX.value = round(pxToIn(b.x), 3);
+    tY.value = round(pxToIn(b.y), 3);
+    tW.value = round(pxToIn(b.w), 3);
+    tH.value = round(pxToIn(b.h), 3);
     tR.value = round(sel[0].rotation || 0, 1);
   } else {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -470,10 +470,10 @@ function syncFromState() {
         if (b.y + b.h > maxY) maxY = b.y + b.h;
       }
     }
-    tX.value = round(pxToIn(minX), 2);
-    tY.value = round(pxToIn(minY), 2);
-    tW.value = round(pxToIn(maxX - minX), 2);
-    tH.value = round(pxToIn(maxY - minY), 2);
+    tX.value = round(pxToIn(minX), 3);
+    tY.value = round(pxToIn(minY), 3);
+    tW.value = round(pxToIn(maxX - minX), 3);
+    tH.value = round(pxToIn(maxY - minY), 3);
     tR.value = '';
   }
   syncing = false;
@@ -734,11 +734,19 @@ function applyTransform() {
   const sh = store.findShape(s.selection[0]);
   if (!sh) return;
 
-  const x = inToPx(parseFloat(tX.value) || 0);
-  const y = inToPx(parseFloat(tY.value) || 0);
-  const w = Math.max(0.0001, inToPx(parseFloat(tW.value) || 0));
-  const h = Math.max(0.0001, inToPx(parseFloat(tH.value) || 0));
-  const rot = parseFloat(tR.value) || 0;
+  // Fields show rounded values. One still showing the shape's rounded value was
+  // not edited, so keep the exact geometry (moving a part must not resize it).
+  const cur = artboard.getShapeBBox(sh);
+  const read = (input, px) => {
+    const v = parseFloat(input.value) || 0;
+    return v === round(pxToIn(px), 3) ? px : inToPx(v);
+  };
+  const x = read(tX, cur.x);
+  const y = read(tY, cur.y);
+  const w = Math.max(0.0001, read(tW, cur.w));
+  const h = Math.max(0.0001, read(tH, cur.h));
+  let rot = parseFloat(tR.value) || 0;
+  if (rot === round(sh.rotation || 0, 1)) rot = sh.rotation || 0;
 
   store.commit(() => {
     const live = store.findShape(sh.id);
@@ -821,9 +829,9 @@ function constrainPartner(changed) {
   const bb = artboard.getShapeBBox(sh);
   if (!(bb.w > 0) || !(bb.h > 0)) return; // degenerate ratio guard
   if (changed === tW) {
-    tH.value = round((parseFloat(tW.value) || 0) * (bb.h / bb.w), 2);
+    tH.value = (parseFloat(tW.value) || 0) * (bb.h / bb.w);
   } else {
-    tW.value = round((parseFloat(tH.value) || 0) * (bb.w / bb.h), 2);
+    tW.value = (parseFloat(tH.value) || 0) * (bb.w / bb.h);
   }
 }
 

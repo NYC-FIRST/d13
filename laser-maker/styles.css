@@ -1265,7 +1265,8 @@ input { font-family: inherit; }
 }
 
 /* Input invalid */
-input:invalid { color: var(--accent); }
+/* out-of-range, not :invalid — 0.125 in a step="0.01" field is fine, not an error */
+input:out-of-range { color: var(--accent); }
 
 /* Scrollbar */
 /* Radius ≈ ¼ of width, same squarish ratio as the 32px/8px topbar .btn — not a pill. */
