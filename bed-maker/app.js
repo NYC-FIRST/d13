@@ -25,6 +25,13 @@ function initInspector() {
   };
   num('cfg-maxw', 'maxWIn', 0.25);   // dimensions must be positive
   num('cfg-maxh', 'maxHIn', 0.25);
+  const setActual = on => {
+    if (state.cfg.actualSize === on) return;   // re-click must not undo hand placement
+    state.cfg.actualSize = on; syncSizeMode(); arrange();
+  };
+  $('size-limit').addEventListener('click', () => setActual(false));
+  $('size-actual').addEventListener('click', () => setActual(true));
+  syncSizeMode();
   num('cfg-gap', 'gapIn', 0);        // gap may be zero (parts touching)
 
   $('cfg-tiling').value = state.cfg.tiling;
@@ -44,6 +51,16 @@ function initInspector() {
   $('sel-trim').addEventListener('click', () => { if (state.selection) retrimPiece(state.selection); });
 }
 
+// The max W/H fields only apply in limit mode.
+function syncSizeMode() {
+  const on = state.cfg.actualSize;
+  for (const [id, active] of [['size-limit', !on], ['size-actual', on]]) {
+    $(id).classList.toggle('active', active);
+    $(id).setAttribute('aria-pressed', active);
+  }
+  $('size-limit-fields').hidden = on;
+}
+
 // Layout inputs are the source of cfg except after undo/redo, which changes cfg
 // underneath them. Not done on every render: that would wipe a half-typed value.
 function syncCfgInputs() {
@@ -53,6 +70,7 @@ function syncCfgInputs() {
   $('cfg-gap').value = gapIn;
   $('cfg-tiling').value = tiling;
   $('cfg-rowflip').checked = rowFlip;
+  syncSizeMode();
 }
 
 function initHistory() {

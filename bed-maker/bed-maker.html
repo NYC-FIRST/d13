@@ -106,12 +106,18 @@
 
       <!-- Sizing -->
       <div class="panel">
-        <header class="panel-h"><span>Part size limit</span></header>
+        <header class="panel-h"><span>Part size</span></header>
+        <div class="seg-group size-mode" role="group" aria-label="Part size">
+          <button type="button" class="icon-btn" id="size-limit" title="Scale big parts down to the max size">Size limit</button>
+          <button type="button" class="icon-btn" id="size-actual" title="Keep every part at its real size">Actual size</button>
+        </div>
+        <div id="size-limit-fields">
         <div class="grid-2">
           <div class="numeric"><label>Max W</label><input type="number" id="cfg-maxw" step="0.25" min="0.25" /><span class="suffix">in</span></div>
           <div class="numeric"><label>Max H</label><input type="number" id="cfg-maxh" step="0.25" min="0.25" /><span class="suffix">in</span></div>
         </div>
         <p class="hint">Parts scale down to fit; never enlarged.</p>
+        </div>
       </div>
 
       <!-- Layout -->

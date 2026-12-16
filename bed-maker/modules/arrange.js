@@ -4,9 +4,9 @@
 
 import { state, render } from './state.js';
 
-// Size cap: clamp down to fit the max box, never upscale.
+// Size cap: clamp down to fit the max box, never upscale. Actual size skips the cap.
 function fit(p, cfg) {
-  const s = Math.min(cfg.maxWIn / p.natWIn, cfg.maxHIn / p.natHIn, 1);
+  const s = cfg.actualSize ? 1 : Math.min(cfg.maxWIn / p.natWIn, cfg.maxHIn / p.natHIn, 1);
   return { scale: s, w: p.natWIn * s, h: p.natHIn * s };
 }
 
@@ -93,5 +93,9 @@ export function demo() {
     console.assert(rowMax + 1e-6 >= prevMax, 'rows not height-sorted', y);
     prevMax = rowMax;
   }
+  // 4) size limit shrinks an oversize part; actual size leaves it alone
+  const big = mk(12, 4);
+  console.assert(fit(big, cfg).scale === 0.5, 'limit should halve a 12in part');
+  console.assert(fit(big, { ...cfg, actualSize: true }).w === 12, 'actual size should not scale');
   console.log('arrange.demo: ok');
 }

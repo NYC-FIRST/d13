@@ -10,7 +10,7 @@ export const pxToIn = (p) => p / PX_PER_INCH;
 
 export const state = {
   bed:   { wIn: 36, hIn: 24 },
-  cfg:   { maxWIn: 6, maxHIn: 6, gapIn: 0.25, tiling: 'grid', rowFlip: false, snap: true },
+  cfg:   { maxWIn: 6, maxHIn: 6, actualSize: false, gapIn: 0.25, tiling: 'grid', rowFlip: false, snap: true },
   pieces: [],          // Piece[] (see import.js for shape)
   selection: null,     // piece id or null
   overflow: 0,         // count of pieces that spilled past the bed

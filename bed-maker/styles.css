@@ -86,6 +86,8 @@
   font-size: 12px; color: var(--ink-2); cursor: pointer;
 }
 .check-row input { accent-color: var(--blue); }
+.size-mode { margin-bottom: 8px; }
+.size-mode .icon-btn { flex: 1; width: auto; font: inherit; font-size: 12px; }
 .btn-row { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
 .btn-row .btn { flex: 1; justify-content: center; }
 .status-warn { color: var(--accent); font-weight: 500; }
