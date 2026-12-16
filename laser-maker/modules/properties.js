@@ -925,11 +925,13 @@ function _sliderValText(input) {
   return unit ? `${val} ${unit}` : val;
 }
 
-// Wire stepper buttons — works for .stepper and .slider-ctrl containers
+// Wire stepper buttons — works for .stepper and .slider-ctrl containers.
+// Only [data-delta] buttons: etch-controls.js wires its own, and the kiosk's are
+// already in the DOM here. Wiring those twice set them to NaN = slider midpoint.
 document.querySelectorAll('.stepper, .slider-ctrl').forEach(wrap => {
   const input   = wrap.querySelector('input');
   const valSpan = wrap.querySelector('.slider-val');
-  wrap.querySelectorAll('.stepper-btn').forEach(btn => {
+  wrap.querySelectorAll('.stepper-btn[data-delta]').forEach(btn => {
     btn.addEventListener('click', () => {
       const delta = parseInt(btn.dataset.delta);
       const min  = input.min !== '' ? parseFloat(input.min) : -Infinity;
