@@ -756,18 +756,19 @@
   <!-- Drive PIN dialog -->
   <div id="pin-backdrop" class="export-backdrop" hidden>
     <div class="export-dialog" role="dialog" aria-modal="true" aria-labelledby="pin-dialog-title">
-      <h3 class="export-dialog-title" id="pin-dialog-title">STEM Center PIN</h3>
-      <p style="margin:0;font-size:13px;color:var(--ink-2)">Enter the PIN to save your file to the STEM Center Drive. You'll only need to do this once on this device.</p>
+      <h3 class="export-dialog-title" id="pin-dialog-title">Teacher PIN</h3>
+      <p style="margin:0;font-size:13px;color:var(--ink-2)">Ask your teacher to enter the PIN to save this file to the STEM Center Drive.</p>
       <div class="export-dialog-fields">
         <div class="export-field">
           <label class="export-field-label" for="pin-input">PIN</label>
-          <input class="export-field-input" type="password" id="pin-input" placeholder="Enter PIN" autocomplete="off" />
+          <!-- Masked text, not type="password": the browser must not offer to save the teacher's PIN -->
+          <input class="export-field-input" type="text" style="-webkit-text-security:disc" id="pin-input" placeholder="Enter PIN" autocomplete="off" spellcheck="false" />
         </div>
       </div>
       <p class="export-error-msg" id="pin-error-msg" hidden>Incorrect PIN — try again.</p>
       <div class="export-dialog-actions">
         <button class="btn ghost" id="pin-cancel-btn">Skip</button>
-        <button class="btn primary" id="pin-confirm-btn">Unlock Drive</button>
+        <button class="btn primary" id="pin-confirm-btn">Save</button>
       </div>
     </div>
   </div>

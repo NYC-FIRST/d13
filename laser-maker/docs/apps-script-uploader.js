@@ -25,8 +25,8 @@
 //    Commit and push.
 //
 // TO CHANGE THE PIN: update DRIVE_PIN in Script Properties only.
-// No redeploy needed. Old cached PINs are rejected immediately.
-// Tell students the new PIN; their laptops will re-prompt and cache it.
+// No redeploy needed. The old PIN stops working immediately.
+// Keep the PIN teacher-only: a teacher types it for every save.
 // ============================================================
 
 function doPost(e) {

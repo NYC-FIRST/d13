@@ -563,7 +563,7 @@
     <span class="badge b-accent">Browser-only · no install</span>
     <span class="badge b-blue">Google Drive output</span>
     <span class="badge b-green">No student logins</span>
-    <span class="badge b-amber">Shared PIN auth</span>
+    <span class="badge b-amber">Teacher PIN per save</span>
   </div>
 </header>
 
@@ -667,8 +667,8 @@
         <li class="step">
           <div class="step-n n-blue">4</div>
           <div>
-            <div class="step-main">Click "Save to Cloud" → enter class PIN</div>
-            <div class="step-sub">First time: announce the PIN. Students type it once — it caches per device for the session, so they won't be prompted again.</div>
+            <div class="step-main">Click "Save to Cloud" → teacher enters PIN</div>
+            <div class="step-sub">The PIN is asked on every save and never stored on the device. Keep it teacher-only: typing it is how you approve the save.</div>
           </div>
         </li>
         <li class="step">
@@ -741,15 +741,15 @@
   <div class="pin-strip">
     <div class="pf">
       <div class="pf-label">Rotating the PIN</div>
-      <div class="pf-val">Change only the <code>DRIVE_PIN</code> Script Property. No redeploy needed. All cached PINs on student devices are rejected on their next export and they'll be prompted for the new one.</div>
+      <div class="pf-val">Change only the <code>DRIVE_PIN</code> Script Property. No redeploy needed. The old PIN stops working immediately. Rotate it if a student learns it.</div>
     </div>
     <div class="pf">
       <div class="pf-label">Where the PIN Lives</div>
-      <div class="pf-val">Never in app source code. Server side: Script Properties only. Client side: browser localStorage per device, auto-invalidated when the PIN rotates.</div>
+      <div class="pf-val">Never in app source code. Server side: Script Properties only. Client side: not stored. It is asked for on every save.</div>
     </div>
     <div class="pf">
       <div class="pf-label">Wrong PIN</div>
-      <div class="pf-val">Dialog input shakes, shows an inline error, and clears the cached copy. No lockout — student just re-enters the correct PIN and the upload retries automatically.</div>
+      <div class="pf-val">Dialog input shakes, and shows an inline error. No lockout — the teacher just re-enters the correct PIN and the upload retries automatically.</div>
     </div>
     <div class="pf">
       <div class="pf-label">Network Failure</div>
@@ -783,29 +783,13 @@
 
       <div class="tl-row">
         <div class="tl-spine">
-          <div class="tl-dot"></div>
-          <div class="tl-line"></div>
-        </div>
-        <div class="tl-content">
-          <div class="tl-lbl">App — drive-upload.js</div>
-          <div class="tl-name">Check PIN Cache</div>
-          <div class="tl-desc">localStorage is checked for a previously validated PIN under key <inl>laserMakerDrivePin</inl>.</div>
-          <div class="tl-chips">
-            <span class="chip c-ok">Cached PIN found → skip to POST</span>
-            <span class="chip c-err">No PIN → show dialog</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="tl-row">
-        <div class="tl-spine">
           <div class="tl-dot td-amber"></div>
           <div class="tl-line"></div>
         </div>
         <div class="tl-content">
           <div class="tl-lbl">UI</div>
           <div class="tl-name">PIN Dialog</div>
-          <div class="tl-desc">Modal prompts for the shared class PIN. Teacher announces it; students type it. Enter confirms, Escape skips and aborts the upload without error.</div>
+          <div class="tl-desc">Modal prompts for the teacher PIN on every save. The teacher types it to approve. Enter confirms, Escape skips and aborts the upload without error.</div>
           <div class="tl-chips">
             <span class="chip c-dim">Skip → restore export dialog, no error</span>
           </div>
@@ -872,8 +856,8 @@
         </div>
         <div class="tl-content">
           <div class="tl-lbl">App</div>
-          <div class="tl-name">Cache PIN + Confirm</div>
-          <div class="tl-desc">Validated PIN cached in localStorage. Subsequent exports skip the dialog. Green toast confirms: <span style="font-family:var(--font-mono);font-size:11px;color:var(--green)">Saved to Drive · filename</span>.</div>
+          <div class="tl-name">Confirm</div>
+          <div class="tl-desc">Green toast confirms: <span style="font-family:var(--font-mono);font-size:11px;color:var(--green)">Saved to Drive · filename</span>.</div>
         </div>
       </div>
 
@@ -914,8 +898,7 @@
       <div class="tech-item">
         <div class="tech-lbl">PIN Location</div>
         <div class="tech-val">
-          Client: <span class="hl-amber">localStorage</span><br>
-          <span class="hl-muted" style="font-size:10px">key: laserMakerDrivePin</span><br>
+          Client: <span class="hl-amber">not stored</span><br>
           Server: <span class="hl-green">Script Properties</span><br>
           <span class="hl-muted" style="font-size:10px">key: DRIVE_PIN (never in source)</span>
         </div>
@@ -924,7 +907,7 @@
       <div class="tech-item">
         <div class="tech-lbl">Auth Model</div>
         <div class="tech-val">
-          Shared PIN · no OAuth<br>
+          Teacher PIN per save · no OAuth<br>
           <span class="hl-muted" style="font-size:10px">Apps Script executes as<br>teacher's Google account</span>
         </div>
       </div>

@@ -3,7 +3,8 @@
 // Leave empty to disable Drive upload (local download still works).
 const DRIVE_UPLOAD_URL = 'https://script.google.com/macros/s/AKfycbx8ZkNnMhIWpMR_dNGnRyP6itB3xbqNnmYtUylGVuUVb6YoJ-vwgx58sKdvSI1XOVkPIw/exec';
 
-const PIN_KEY = 'laserMakerDrivePin';
+// The PIN is the teacher's approval of one save: asked every time, never stored.
+localStorage.removeItem('laserMakerDrivePin'); // drop PINs cached by older versions
 
 // ---- PIN dialog ----
 
@@ -14,6 +15,7 @@ const _pinConfirmBtn = document.getElementById('pin-confirm-btn');
 const _pinCancelBtn = document.getElementById('pin-cancel-btn');
 
 function _closePinDialog() {
+  _pinInput.value = ''; // don't leave the PIN in the page
   _pinBackdrop.hidden = true;
 }
 
@@ -114,12 +116,8 @@ async function _postToDrive(pin, svg, filename, overwrite) {
 export async function uploadToDrive(svgString, filename) {
   if (!DRIVE_UPLOAD_URL) return false;
 
-  let pin = localStorage.getItem(PIN_KEY);
-
-  if (!pin) {
-    pin = await showPinDialog();
-    if (!pin) return null; // user skipped
-  }
+  let pin = await showPinDialog();
+  if (!pin) return null; // user skipped
 
   let overwrite = false;
   while (true) {
@@ -131,7 +129,6 @@ export async function uploadToDrive(svgString, filename) {
     }
 
     if (result.error === 'Invalid PIN') {
-      localStorage.removeItem(PIN_KEY);
       pin = await showPinDialog(true);
       if (!pin) return null;
       continue;
@@ -139,14 +136,10 @@ export async function uploadToDrive(svgString, filename) {
 
     if (result.exists) {
       if (!(await confirmOverwrite(filename))) return null; // Go Back
-      localStorage.setItem(PIN_KEY, pin); // PIN was accepted
       overwrite = true;
       continue;
     }
 
-    if (result.error) return false;
-
-    localStorage.setItem(PIN_KEY, pin);
-    return true;
+    return !result.error;
   }
 }
