@@ -11,10 +11,21 @@ let spaceDown = false;
 
 // ---- viewport ----
 
+// Copy of actualZoom in laser-maker/modules/utils.js; keep the two in step.
+// Zoom at which 1 drawn inch = 1 real inch on the glass. Browsers can't read a
+// screen's physical size, so this is tuned to the STEM Center's 16" MacBook Pro
+// (254 px/in; same panel density on the 14", Air is ~1% off). dpr also carries
+// the browser's own zoom, so Cmd +/- doesn't break it.
+// ponytail: assumes macOS "Default" display scaling, and 96 px/in on non-Retina
+// monitors; add a hold-up-a-ruler calibration if other screens matter.
+const RETINA_PPI = 254;
+const actualZoom = (dpr = window.devicePixelRatio || 1) =>
+  (dpr >= 1.5 ? RETINA_PPI : 96) / dpr / inToPx(1);
+
 function applyViewport() {
   const { zoom, panX, panY } = state.viewport;
   stage.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
-  document.getElementById('zoom-level').textContent = Math.round(zoom * 100) + '%';
+  document.getElementById('zoom-level').textContent = Math.round(zoom / actualZoom() * 100) + '%';
   stage.style.setProperty('--zoom', zoom);   // screen-fixed crop handles
   // pan/zoom bypass render() — tell the rulers to redraw
   window.dispatchEvent(new CustomEvent('bm-viewport'));
@@ -35,8 +46,8 @@ function initViewportControls() {
   const on = (id, fn) => document.getElementById(id).addEventListener('click', fn);
   on('zoom-in', () => zoomBy(1.25));
   on('zoom-out', () => zoomBy(0.8));
-  on('zoom-level', () => setZoom(1));
-  on('actual-btn', () => setZoom(1));
+  on('zoom-level', () => setZoom(actualZoom()));
+  on('actual-btn', () => setZoom(actualZoom()));
   on('fit-btn', fitView);
 
   // The controls sit inside canvas-area: without this a press would deselect and
@@ -212,7 +223,7 @@ function initKeys() {
     if ((e.metaKey || e.ctrlKey) && !/^(Arrow|Backspace|Delete)/.test(e.key)) {
       if (e.key === '=' || e.key === '+') { e.preventDefault(); zoomBy(1.25); }
       else if (e.key === '-') { e.preventDefault(); zoomBy(0.8); }
-      else if (e.key === '0') { e.preventDefault(); setZoom(1); }
+      else if (e.key === '0') { e.preventDefault(); setZoom(actualZoom()); }
       return;
     }
     if (e.code === 'Space') { spaceDown = true; canvasArea.classList.add('hand'); return; }
