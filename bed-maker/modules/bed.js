@@ -13,14 +13,43 @@ let spaceDown = false;
 function applyViewport() {
   const { zoom, panX, panY } = state.viewport;
   stage.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+  document.getElementById('zoom-level').textContent = Math.round(zoom * 100) + '%';
   // pan/zoom bypass render() — tell the rulers to redraw
   window.dispatchEvent(new CustomEvent('bm-viewport'));
+}
+
+// Set zoom, keeping the point (mx, my) — canvas-area px, default center — fixed.
+function setZoom(z, mx = canvasArea.clientWidth / 2, my = canvasArea.clientHeight / 2) {
+  const vp = state.viewport;
+  z = Math.min(8, Math.max(0.05, z));
+  vp.panX = mx - (mx - vp.panX) * (z / vp.zoom);
+  vp.panY = my - (my - vp.panY) * (z / vp.zoom);
+  vp.zoom = z;
+  applyViewport();
+}
+const zoomBy = f => setZoom(state.viewport.zoom * f);
+
+function initViewportControls() {
+  const on = (id, fn) => document.getElementById(id).addEventListener('click', fn);
+  on('zoom-in', () => zoomBy(1.25));
+  on('zoom-out', () => zoomBy(0.8));
+  on('zoom-level', () => setZoom(1));
+  on('actual-btn', () => setZoom(1));
+  on('fit-btn', fitView);
+
+  // The controls sit inside canvas-area: without this a press would deselect and
+  // start a pan, and a click on an empty board would open the file picker.
+  const box = canvasArea.querySelector('.viewport-controls');
+  box.addEventListener('pointerdown', e => e.stopPropagation());
+  box.addEventListener('click', e => e.stopPropagation());
+  // Don't take focus, or releasing Space after a pan re-clicks the button.
+  box.addEventListener('mousedown', e => e.preventDefault());
 }
 
 export function fitView() {
   const area = canvasArea.getBoundingClientRect();
   const bw = inToPx(state.bed.wIn), bh = inToPx(state.bed.hIn);
-  const pad = 48;
+  const pad = 120;   // 60 a side, same as laser-maker; clears the corner controls
   const zoom = Math.min((area.width - pad) / bw, (area.height - pad) / bh, 4) || 1;
   state.viewport.zoom = zoom;
   state.viewport.panX = (area.width - bw * zoom) / 2;
@@ -169,21 +198,21 @@ function initPointer() {
   canvasArea.addEventListener('wheel', e => {
     e.preventDefault();
     const rect = canvasArea.getBoundingClientRect();
-    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
-    const vp = state.viewport;
-    const factor = Math.exp(-e.deltaY * 0.0015);
-    const z = Math.min(8, Math.max(0.05, vp.zoom * factor));
-    // keep the point under the cursor fixed
-    vp.panX = mx - (mx - vp.panX) * (z / vp.zoom);
-    vp.panY = my - (my - vp.panY) * (z / vp.zoom);
-    vp.zoom = z;
-    applyViewport();
+    setZoom(state.viewport.zoom * Math.exp(-e.deltaY * 0.0015),
+      e.clientX - rect.left, e.clientY - rect.top);
   }, { passive: false });
 }
 
 function initKeys() {
   window.addEventListener('keydown', e => {
     if (/^(input|textarea|select)$/i.test(e.target.tagName)) return;
+    // ⌘/Ctrl combos: zoom keys, else leave to the browser (⌘F must not flip a part)
+    if ((e.metaKey || e.ctrlKey) && !/^(Arrow|Backspace|Delete)/.test(e.key)) {
+      if (e.key === '=' || e.key === '+') { e.preventDefault(); zoomBy(1.25); }
+      else if (e.key === '-') { e.preventDefault(); zoomBy(0.8); }
+      else if (e.key === '0') { e.preventDefault(); setZoom(1); }
+      return;
+    }
     if (e.code === 'Space') { spaceDown = true; canvasArea.classList.add('hand'); return; }
     if (e.key === 'v' || e.key === 'V') { setTool('select'); return; }
     if (e.key === 'h' || e.key === 'H') { setTool('hand'); return; }
@@ -220,6 +249,7 @@ export function initBed() {
     b.addEventListener('click', () => setTool(b.dataset.tool)));
   setTool('select');
 
+  initViewportControls();
   initPointer();
   initKeys();
   subscribe(renderBed);

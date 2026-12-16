@@ -5,7 +5,7 @@ import './modules/cache.js';  // restores saved board at import time; wires Clea
 import { undo, redo } from './modules/history.js';  // after cache.js: baseline = restored board
 import { initImport, retrimPiece } from './modules/import.js';
 import { arrange } from './modules/arrange.js';
-import { initBed, fitView, deleteSelected, rotateSelected, flipSelected } from './modules/bed.js';
+import { initBed, deleteSelected, rotateSelected, flipSelected } from './modules/bed.js';
 import { initExport } from './modules/export.js';
 import { initRulers } from './modules/rulers.js';
 
@@ -36,7 +36,6 @@ function initInspector() {
   $('cfg-snap').addEventListener('change', e => { state.cfg.snap = e.target.checked; });
 
   $('arrange-btn').addEventListener('click', () => arrange());
-  $('fit-btn').addEventListener('click', () => fitView());
 
   $('sel-rotate').addEventListener('click', rotateSelected);
   $('sel-flip').addEventListener('click', flipSelected);

@@ -77,6 +77,20 @@
             <p class="drop-hint-sub">or use <em>Add SVGs</em> — a whole day's exported parts</p>
           </div>
         </div>
+
+        <!-- Floating viewport controls -->
+        <div class="viewport-controls">
+          <button class="vc-btn" id="zoom-out" title="Zoom out (−)">
+            <svg viewBox="0 0 16 16" width="14" height="14"><path d="M4 8 H12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </button>
+          <button class="vc-btn vc-level" id="zoom-level" title="Reset zoom">100%</button>
+          <button class="vc-btn" id="zoom-in" title="Zoom in (+)">
+            <svg viewBox="0 0 16 16" width="14" height="14"><path d="M4 8 H12 M8 4 V12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </button>
+          <div class="vc-sep"></div>
+          <button class="vc-btn" id="fit-btn" title="Fit to view">Fit</button>
+          <button class="vc-btn vc-accent" id="actual-btn" title="True 1:1 physical scale">1 : 1</button>
+        </div>
       </div>
     </section>
 
@@ -119,7 +133,6 @@
         <label class="check-row"><input type="checkbox" id="cfg-snap" /> <span>Snap to ⅛ in when dragging</span></label>
         <div class="btn-row">
           <button class="btn" id="arrange-btn">Auto-arrange</button>
-          <button class="btn ghost" id="fit-btn">Fit view</button>
         </div>
       </div>
 
