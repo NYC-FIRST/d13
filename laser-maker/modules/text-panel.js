@@ -7,6 +7,10 @@ import { uid, scalePathD } from './utils.js';
 import { artboard } from './artboard.js';
 import * as fontkit from 'https://esm.sh/fontkit@2.0.4';
 
+// Served from this repo, not Bunny (Bunny has no Impact).
+const IMPACT = { family: 'Impact', category: 'Display', weights: [400],
+  url: new URL('../assets/fonts/impact.ttf', import.meta.url).href };
+
 let FONTS = [
   // Sans-serif
   { family: 'Inter',              category: 'Sans-serif',  weights: [100,200,300,400,500,600,700,800,900] },
@@ -31,6 +35,7 @@ let FONTS = [
   { family: 'Fredoka',            category: 'Display',     weights: [300,400,500,600,700] },
   { family: 'Titan One',          category: 'Display',     weights: [400] },
   { family: 'Boogaloo',           category: 'Display',     weights: [400] },
+  IMPACT,
   // Handwriting
   { family: 'Dancing Script',     category: 'Handwriting', weights: [400,500,600,700] },
   { family: 'Pacifico',           category: 'Handwriting', weights: [400] },
@@ -85,6 +90,12 @@ function loadBunnyFont(family, weights) {
   if (loadedFonts.has(key)) return;
   loadedFonts.add(key);
   const fontEntry = [...FONTS, ...customFonts].find(f => f.family === family);
+  if (fontEntry?.url) {
+    const face = new FontFace(family, `url(${fontEntry.url})`);
+    document.fonts.add(face);
+    face.load().catch(e => console.warn(`Failed to load font "${family}":`, e));
+    return;
+  }
   const slug = fontEntry?.slug || family.toLowerCase().replace(/\s+/g, '-');
   const wStr = weights.join(',');
   const url = `https://fonts.bunny.net/css?family=${encodeURIComponent(slug)}:${wStr}&display=swap`;
@@ -359,7 +370,7 @@ async function fetchFontBuffer(family, weight) {
   const availableWeights = fontEntry?.weights || [400];
   const snappedWeight = availableWeights.reduce((best, w) =>
     Math.abs(w - weight) < Math.abs(best - weight) ? w : best, availableWeights[0]);
-  const fontUrl = `https://fonts.bunny.net/${slug}/files/${slug}-latin-${snappedWeight}-normal.woff2`;
+  const fontUrl = fontEntry?.url || `https://fonts.bunny.net/${slug}/files/${slug}-latin-${snappedWeight}-normal.woff2`;
 
   const fontResp = await fetch(fontUrl);
   if (!fontResp.ok) throw new Error(`Font file not found for "${cleanFamily}" (${snappedWeight})`);
@@ -751,6 +762,7 @@ async function loadBunnyFontList() {
           .sort((a, b) => a - b);
         return { family, slug, category, weights: weights.length ? weights : [400] };
       })
+      .concat(IMPACT)
       .sort((a, b) => {
         const ai = CATEGORY_ORDER.indexOf(a.category);
         const bi = CATEGORY_ORDER.indexOf(b.category);
