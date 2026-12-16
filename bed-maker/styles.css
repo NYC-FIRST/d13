@@ -55,6 +55,19 @@
 .piece.selected { outline: 2px solid var(--blue); outline-offset: 0; }
 .piece.overflow { box-shadow: 0 0 0 2px var(--accent); }
 
+/* Manual crop (crop.js). Lives inside the zoomed stage: divide by --zoom for
+   screen-fixed sizes. Only the handles take the pointer; the rest pans. */
+.crop-overlay { position: absolute; transform-origin: center center; pointer-events: none; }
+.crop-shade { position: absolute; inset: 0; overflow: hidden; }
+.crop-hole { position: absolute; box-shadow: 0 0 0 9999px rgba(15, 20, 25, 0.45); }
+.crop-rect { position: absolute; outline: calc(1.5px / var(--zoom)) solid var(--blue); }
+.crop-handle {
+  position: absolute; pointer-events: auto; touch-action: none;
+  width: calc(10px / var(--zoom)); height: calc(10px / var(--zoom));
+  transform: translate(-50%, -50%); box-sizing: border-box;
+  background: var(--surface); border: calc(1.5px / var(--zoom)) solid var(--blue);
+}
+
 /* Empty-state drop hint. */
 .drop-hint {
   position: absolute; inset: 0; display: flex; align-items: center;

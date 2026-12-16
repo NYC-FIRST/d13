@@ -6,6 +6,7 @@ import { undo, redo } from './modules/history.js';  // after cache.js: baseline 
 import { initImport, retrimPiece } from './modules/import.js';
 import { arrange } from './modules/arrange.js';
 import { initBed, deleteSelected, rotateSelected, flipSelected } from './modules/bed.js';
+import { initCrop } from './modules/crop.js';
 import { initExport } from './modules/export.js';
 import { initRulers } from './modules/rulers.js';
 
@@ -105,6 +106,7 @@ initInspector();
 initHistory();
 initImport();
 initBed();
+initCrop();
 initRulers();
 initExport();
 initCursorReadout();

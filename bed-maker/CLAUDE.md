@@ -27,6 +27,7 @@ Webflow's redirects and `_redirects` rules, which `npx live-server` does not.
 | `modules/state.js` | Plain store (`state`, `subscribe`, `render`) + `PX_PER_INCH`/`inToPx`/`pxToIn`. |
 | `modules/history.js` | Undo/redo (⌘Z / ⇧⌘Z / ⌘Y). Diffs the board on every `render()`, so new edits are undoable automatically: mutate synchronously, then `render()` once. Async work must finish before mutating. |
 | `modules/import.js` | File-picker + drag-drop → parse SVG → make Piece → `arrange()`. |
+| `modules/crop.js` | Manual crop UI: overlay + handles on the selected piece, Enter/Esc. `cropPiece()` in `import.js` does the geometry: deletes art wholly outside, sets `p.clip` (nested `<svg overflow="hidden">` on export) only when something crosses the edge. |
 | `modules/raster.js` | SVG string → PNG data-URL snapshot for display. |
 | `modules/arrange.js` | grid / brick / compact-shelf layout + size cap + gap + row-flip. |
 | `modules/bed.js` | Render pieces as `<img>`, zoom/pan, select, drag, keyboard ops. |

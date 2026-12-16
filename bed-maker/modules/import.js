@@ -103,7 +103,7 @@ function canonicalSVG(viewBox, natWIn, natHIn, innerSVG) {
 }
 
 function parseInner(innerSVG) {
-  const doc = new DOMParser().parseFromString(`<svg xmlns="${NS}">${innerSVG}</svg>`, 'image/svg+xml');
+  const doc = new DOMParser().parseFromString(`<svg xmlns="${NS}" xmlns:xlink="http://www.w3.org/1999/xlink">${innerSVG}</svg>`, 'image/svg+xml');
   return doc.documentElement.childNodes;
 }
 
@@ -167,6 +167,13 @@ export async function retrimPiece(id) {
   if (!p) return;
   const fit = fitContent(parseInner(p.innerSVG), true);
   if (!fit.bbox) return;
+  if (p.clip) {   // hand-cropped: trimming must not bring cropped-off art back
+    const [vx, vy, vw, vh] = p.viewBox.split(/[\s,]+/).map(Number), b = fit.bbox;
+    const x = Math.max(b.x, vx), y = Math.max(b.y, vy);
+    const w = Math.min(b.x + b.w, vx + vw) - x, h = Math.min(b.y + b.h, vy + vh) - y;
+    if (w <= 0 || h <= 0) return;
+    fit.bbox = { x, y, w, h };
+  }
   // Work on a copy: the board must not be half-trimmed while raster() is pending,
   // and an undo meanwhile replaces the piece object.
   const trimmed = { ...p };
@@ -176,6 +183,66 @@ export async function retrimPiece(id) {
   if (!live) return;
   const { innerSVG, viewBox, natWpx, natHpx, natWIn, natHIn, svgText, href } = trimmed;
   Object.assign(live, { innerSVG, viewBox, natWpx, natHpx, natWIn, natHIn, svgText, href });
+  render();
+}
+
+// ---- manual crop (handles live in crop.js) ----
+
+// Delete artwork lying wholly outside box (viewBox units) so the laser never sees
+// it. clip = something still crosses the edge and has to be masked on export.
+const NOT_DRAWN = 'defs, clipPath, mask, symbol, marker, pattern';
+function dropOutside(innerSVG, box) {
+  const svg = document.createElementNS(NS, 'svg');
+  svg.style.cssText = 'position:absolute;left:-99999px;top:-99999px;visibility:hidden';
+  const g = document.createElementNS(NS, 'g');
+  for (const node of parseInner(innerSVG)) g.appendChild(document.importNode(node, true));
+  svg.appendChild(g);
+  document.body.appendChild(svg);
+
+  const toRoot = g.getScreenCTM().inverse();
+  const eps = 0.01;
+  let clip = false;
+  for (const el of [...g.querySelectorAll([...GRAPHIC, 'text', 'image', 'use'].join(','))]) {
+    if (el.closest(NOT_DRAWN)) continue;
+    const b = el.getBBox(), m = toRoot.multiply(el.getScreenCTM());
+    const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]]
+      .map(([x, y]) => new DOMPoint(x, y).matrixTransform(m));
+    const xs = pts.map(q => q.x), ys = pts.map(q => q.y);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    if (x1 < box.x || x0 > box.x + box.w || y1 < box.y || y0 > box.y + box.h) el.remove();
+    else if (x0 < box.x - eps || y0 < box.y - eps || x1 > box.x + box.w + eps || y1 > box.y + box.h + eps) clip = true;
+  }
+  const out = g.innerHTML;
+  svg.remove();
+  return { innerSVG: out, clip };
+}
+
+// Crop to r = {x0,y0,x1,y1}, fractions of the piece's own box. Scale is kept and
+// the remaining art stays exactly where it was on the bed.
+export async function cropPiece(id, r) {
+  const p = getPiece(id);
+  if (!p) return;
+  const before = p.svgText;
+  const [vx, vy, vw, vh] = p.viewBox.split(/[\s,]+/).map(Number);
+  const fw = r.x1 - r.x0, fh = r.y1 - r.y0;
+  const box = { x: vx + r.x0 * vw, y: vy + r.y0 * vh, w: fw * vw, h: fh * vh };
+  const { innerSVG, clip } = dropOutside(p.innerSVG, box);
+
+  const natWpx = p.natWpx * fw, natHpx = p.natHpx * fh;
+  const natWIn = pxToIn(natWpx), natHIn = pxToIn(natHpx);
+  const viewBox = `${box.x} ${box.y} ${box.w} ${box.h}`;
+  const next = { innerSVG, clip, viewBox, natWpx, natHpx, natWIn, natHIn,
+    svgText: canonicalSVG(viewBox, natWIn, natHIn, innerSVG) };
+  next.href = await svgToDataURL(next.svgText, natWIn, natHIn);
+
+  const live = getPiece(id);
+  if (!live || live.svgText !== before) return;   // changed meanwhile
+  // Rotation pivots on the box center, so move the center by the rotated offset.
+  const w = live.natWIn * live.scale, h = live.natHIn * live.scale;
+  const ox = ((r.x0 + r.x1) / 2 - 0.5) * w, oy = ((r.y0 + r.y1) / 2 - 0.5) * h * (live.flipY ? -1 : 1);
+  const a = (live.rot || 0) * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
+  const cx = live.xIn + w / 2 + ox * cos - oy * sin, cy = live.yIn + h / 2 + ox * sin + oy * cos;
+  Object.assign(live, next, { xIn: cx - w * fw / 2, yIn: cy - h * fh / 2 });
   render();
 }
 

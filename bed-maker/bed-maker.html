@@ -149,6 +149,16 @@
         <div class="btn-row">
           <button class="btn" id="sel-trim" title="Re-crop to visible artwork, dropping stray/blank elements">Trim to art</button>
         </div>
+        <div class="btn-row" id="crop-start">
+          <button class="btn" id="sel-crop" title="Crop by hand: drag the edges of the part">Crop</button>
+        </div>
+        <div id="crop-actions" hidden>
+          <div class="btn-row">
+            <button class="btn" id="crop-cancel" title="Cancel (Esc)">Cancel</button>
+            <button class="btn primary" id="crop-apply" title="Apply (Enter)">Apply crop</button>
+          </div>
+          <p class="hint">Drag the handles on the part.</p>
+        </div>
       </div>
 
       <!-- Export -->

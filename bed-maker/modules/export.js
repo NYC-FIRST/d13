@@ -32,7 +32,7 @@ export function buildMergedSVG() {
     const nested =
       `<svg x="${xPx.toFixed(3)}" y="${yPx.toFixed(3)}" ` +
       `width="${wPx.toFixed(3)}" height="${hPx.toFixed(3)}" ` +
-      `viewBox="${p.viewBox}" preserveAspectRatio="xMinYMin meet" overflow="visible">${inner}</svg>`;
+      `viewBox="${p.viewBox}" preserveAspectRatio="xMinYMin meet" overflow="${p.clip ? 'hidden' : 'visible'}">${inner}</svg>`;
     const tf = pieceTransform(cx, cy, p.rot || 0, p.flipY);
     return tf ? `<g transform="${tf}">${nested}</g>` : nested;
   }).join('\n  ');

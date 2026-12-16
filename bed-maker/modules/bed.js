@@ -3,6 +3,7 @@
 
 import { state, render, subscribe, getPiece, inToPx, pxToIn } from './state.js';
 import { arrange } from './arrange.js';
+import { isCropping } from './crop.js';
 
 let canvasArea, stage, bed, dropHint;
 let tool = 'select';          // 'select' | 'hand'
@@ -14,6 +15,7 @@ function applyViewport() {
   const { zoom, panX, panY } = state.viewport;
   stage.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
   document.getElementById('zoom-level').textContent = Math.round(zoom * 100) + '%';
+  stage.style.setProperty('--zoom', zoom);   // screen-fixed crop handles
   // pan/zoom bypass render() — tell the rulers to redraw
   window.dispatchEvent(new CustomEvent('bm-viewport'));
 }
@@ -141,7 +143,7 @@ function initPointer() {
 
   canvasArea.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
-    const handMode = tool === 'hand' || spaceDown;
+    const handMode = tool === 'hand' || spaceDown || isCropping();   // cropping: canvas only pans
     const target = e.target.closest('img.piece');
 
     if (handMode || !target) {
