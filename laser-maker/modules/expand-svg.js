@@ -97,19 +97,19 @@ function resolveColor(v) {
 // Per-parse CSS class map — set by parseSVGToShapes, cleared after walk
 let _sheet = null;
 
-// Parse simple class rules from <style> blocks: .classname { prop: val; ... }
+// Parse simple class rules from <style> blocks: .a { prop: val; ... } and the
+// selector lists Illustrator writes (.a, .b { ... })
 function parseStyleSheet(svgRoot) {
   const sheet = {};
   for (const s of svgRoot.querySelectorAll('style')) {
-    const re = /\.([\w-]+)\s*\{([^}]*)\}/g;
+    const re = /([^{}]+)\{([^}]*)\}/g;
     let m;
     while ((m = re.exec(s.textContent || '')) !== null) {
-      const cls = m[1];
-      sheet[cls] = sheet[cls] || {};
-      const declRe = /([\w-]+)\s*:\s*([^;]+)/g;
-      let dm;
-      while ((dm = declRe.exec(m[2])) !== null) {
-        sheet[cls][dm[1].trim()] = dm[2].trim();
+      for (const sel of m[1].split(',')) {
+        const cls = sel.trim().match(/^\.([\w-]+)$/)?.[1];
+        if (!cls) continue;
+        sheet[cls] = sheet[cls] || {};
+        for (const dm of m[2].matchAll(/([\w-]+)\s*:\s*([^;]+)/g)) sheet[cls][dm[1]] = dm[2].trim();
       }
     }
   }
@@ -354,7 +354,8 @@ export function applyMatrixToD(d, m) {
 
 // ---- Compute viewBox transform for nested <svg> elements ----
 
-function viewBoxTransform(el) {
+// sizeEl: where width/height come from — a <symbol> is sized by its <use>.
+function viewBoxTransform(el, sizeEl = el) {
   const vb = el.getAttribute('viewBox');
   if (!vb) return null;
   const parts = vb.trim().split(/[\s,]+/).map(Number);
@@ -362,8 +363,8 @@ function viewBoxTransform(el) {
   const [vx, vy, vw, vh] = parts;
   if (!vw || !vh) return null;
   // ponytail: no width/height = Illustrator pt units (72/in); multiply by 96/72 to get px
-  const pw = parseSVGDim(el.getAttribute('width')) ?? vw * (96 / 72);
-  const ph = parseSVGDim(el.getAttribute('height')) ?? vh * (96 / 72);
+  const pw = parseSVGDim(sizeEl.getAttribute('width')) ?? vw * (96 / 72);
+  const ph = parseSVGDim(sizeEl.getAttribute('height')) ?? vh * (96 / 72);
   if (!pw || !ph) return null;
   const sx = pw / vw, sy = ph / vh;
   return [sx, 0, 0, sy, -vx * sx, -vy * sy];
@@ -426,10 +427,14 @@ function parseTextElement(el, curMat, inh) {
 const SKIP_TAGS = new Set([
   'defs', 'symbol', 'marker', 'clippath', 'mask', 'filter',
   'lineargradient', 'radialgradient', 'pattern',
-  'metadata', 'script', 'style', 'title', 'desc', 'use',
+  'metadata', 'script', 'style', 'title', 'desc',
 ]);
+// What in <defs> we can't reproduce. Shared images and symbols are drawn by their <use>.
+const UNSUPPORTED_DEFS = 'linearGradient, radialGradient, pattern, filter, mask, clipPath, marker';
 const CONTAINER_TAGS = new Set(['g', 'svg', 'a', 'switch']);
 const SHAPE_TAGS     = new Set(['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon']);
+
+const _useStack = new Set(); // <use> targets being drawn; stops circular references
 
 function walk(nodes, m, inh, results, skipped) {
   for (const el of nodes) {
@@ -437,7 +442,7 @@ function walk(nodes, m, inh, results, skipped) {
     const tag = (el.tagName || '').toLowerCase().replace(/[a-z]+:/, '');
     if (SKIP_TAGS.has(tag)) {
       // Track if this skip tag has meaningful child content
-      if (skipped && Array.from(el.childNodes).some(n => n.nodeType === 1)) {
+      if (skipped && (tag === 'defs' ? el.querySelector(UNSUPPORTED_DEFS) : el.firstElementChild)) {
         skipped.push(tag);
       }
       continue;
@@ -449,7 +454,7 @@ function walk(nodes, m, inh, results, skipped) {
     const elMat = parseTfm(el.getAttribute('transform') || '');
     const curMat = mulMat(m, elMat);
     // Primary process channel written by our own export; null for foreign SVGs.
-    const dataProc = el.getAttribute('data-lm-process');
+    const dataProc = el.getAttribute('data-lm-process') || inh.proc;
 
     const fillVal   = getAttr(el, 'fill');
     const strokeVal = getAttr(el, 'stroke');
@@ -458,7 +463,7 @@ function walk(nodes, m, inh, results, skipped) {
     const stroke = (!strokeVal || strokeVal === 'inherit') ? inh.stroke : strokeVal;
     const sw     = (!swVal     || swVal     === 'inherit') ? inh.sw     : parseFloat(swVal) || 1;
 
-    const childInh = { fill, stroke, sw };
+    const childInh = { fill, stroke, sw, proc: dataProc };
 
     if (CONTAINER_TAGS.has(tag)) {
       let childMat = curMat;
@@ -467,6 +472,20 @@ function walk(nodes, m, inh, results, skipped) {
         if (vbMat) childMat = mulMat(curMat, vbMat);
       }
       walk(el.childNodes, childMat, childInh, results, skipped);
+    } else if (tag === 'use') {
+      // Illustrator saves repeated artwork once in <defs> and draws each copy with
+      // <use>, so this is how images in a re-saved export come back.
+      const ref = el.getAttribute('href') || el.getAttribute('xlink:href') || '';
+      const target = ref.startsWith('#') ? el.ownerDocument.getElementById(ref.slice(1)) : null;
+      if (!target || _useStack.has(target)) { skipped?.push(tag); continue; }
+      let useMat = mulMat(curMat, [1, 0, 0, 1, +el.getAttribute('x') || 0, +el.getAttribute('y') || 0]);
+      const isSymbol = target.tagName.toLowerCase() === 'symbol';
+      const vbMat = isSymbol && el.getAttribute('width') && el.getAttribute('height')
+        ? viewBoxTransform(target, el) : null;
+      if (vbMat) useMat = mulMat(useMat, vbMat);
+      _useStack.add(target);
+      walk(isSymbol ? target.childNodes : [target], useMat, childInh, results, skipped);
+      _useStack.delete(target);
     } else if (tag === 'text') {
       const textShape = parseTextElement(el, curMat, childInh);
       if (textShape) {
@@ -510,12 +529,16 @@ function walk(nodes, m, inh, results, skipped) {
       // Preserve even-odd so traced-image holes stay see-through cutouts on
       // re-import; without it a compound d renders/cuts as solid (black-on-black).
       const fillRule = getAttr(el, 'fill-rule');
+      // Stroke grows with the drawing (Illustrator writes pt: .75 → 1 px). The
+      // hairline test above stays on the file's own number.
+      const swScale = rStroke === 'none' || getAttr(el, 'vector-effect') === 'non-scaling-stroke'
+        ? 1 : Math.sqrt(Math.abs(curMat[0] * curMat[3] - curMat[1] * curMat[2])) || 1;
       results.push({
         _shapeType: 'path',
         _process: dataProc || detectProcess({ fill: rFill, stroke: rStroke, strokeWidth: sw }),
         fill: rFill,
         stroke: rStroke,
-        strokeWidth: sw,
+        strokeWidth: +(sw * swScale).toFixed(3),
         d: td,
         fillRule: fillRule === 'evenodd' ? 'evenodd' : undefined,
       });

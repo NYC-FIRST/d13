@@ -200,7 +200,7 @@ export function dxfToSVG(text) {
   ).join(' ');
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${fmt(w * mm)}mm" height="${fmt(h * mm)}mm" viewBox="0 0 ${fmt(w)} ${fmt(h)}">`
-    + paths.map(ops => `<path d="${d(ops)}" fill="none" stroke="#000000" stroke-width="1"/>`).join('')
+    + paths.map(ops => `<path d="${d(ops)}" fill="none" stroke="#000000" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join('')
     + '</svg>';
   return { svg, count: paths.length, skipped: [...skipped] };
 }
