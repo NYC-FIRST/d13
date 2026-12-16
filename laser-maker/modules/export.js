@@ -346,9 +346,9 @@ function _updatePreview() {
 }
 
 function _openDialog() {
-  // Pre-fill from header inputs if dialog fields are empty
-  if (!_nameInput.value && _headerName.value) _nameInput.value = _headerName.value;
-  if (!_projectInput.value && _headerProject.value) _projectInput.value = _headerProject.value;
+  // Header is the source of truth: refill every open, or a renamed project keeps its old name
+  _nameInput.value = _headerName.value;
+  _projectInput.value = _headerProject.value;
   _backdrop.hidden = false;
   _updatePreview();
   _nameInput.focus();
