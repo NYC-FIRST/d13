@@ -66,7 +66,7 @@ export async function convertToVector() {
     for (const [i, img] of images.entries()) {
       toast(images.length > 1 ? `Tracing image ${i + 1} of ${images.length}…` : 'Tracing…');
       try {
-        const rep = await traceImage(img);
+        const rep = await traceImage(img, { ignoreWhite });
         if (rep) { swaps.push({ oldId: img.id, rep }); traced++; }
       } catch (err) {
         console.error('Convert to vector (image) failed:', err);
@@ -96,3 +96,17 @@ export async function convertToVector() {
 // Inspector buttons — same command as the right-click menu and ⌘⇧O.
 document.getElementById('convert-to-path-btn').addEventListener('click', convertToVector);  // Text panel
 document.getElementById('ie-trace').addEventListener('click', convertToVector);             // Process panel
+
+// Ignore White (Process panel, under the button) — Illustrator's Image Trace
+// option, used by every entry point. On by default (Illustrator's is off):
+// white shapes are clutter in a laser file. Remembered across reloads.
+const IGNORE_WHITE_KEY = 'lm-trace-ignore-white';
+let ignoreWhite = localStorage.getItem(IGNORE_WHITE_KEY) !== 'off';
+const ignoreBtn = document.getElementById('ie-ignore-white');
+const showIgnore = () => { ignoreBtn.classList.toggle('active', ignoreWhite); ignoreBtn.textContent = ignoreWhite ? 'On' : 'Off'; };
+showIgnore();
+ignoreBtn.addEventListener('click', () => {
+  ignoreWhite = !ignoreWhite;
+  localStorage.setItem(IGNORE_WHITE_KEY, ignoreWhite ? 'on' : 'off');
+  showIgnore();
+});

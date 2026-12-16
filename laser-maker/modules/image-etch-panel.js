@@ -108,7 +108,7 @@ const TRACE_MAX = 1000;   // cap longest traced side for performance
 // replaces `sh` (a bare path, or a group of region paths), or null when nothing
 // dark was found. Throws if the tracer is missing or the image won't load.
 // Dispatched by convert-to-vector.js; see there for the text engine.
-export async function traceImage(sh) {
+export async function traceImage(sh, { ignoreWhite = true } = {}) {
   if (typeof ImageTracer === 'undefined') throw new Error('Tracer not loaded');
   const src = sh.attrs.etchHref || sh.attrs.href;
   if (!src) return null;
@@ -170,31 +170,31 @@ export async function traceImage(sh) {
     m = mulMat([cos, sin, -sin, cos, cx - cx*cos + cy*sin, cy - cx*sin - cy*cos], m);
   }
 
-  // Keep only the dark regions; drop the near-white background paths.
-  const doc = new DOMParser().parseFromString(svgStr, 'image/svg+xml');
-  const paths = [...doc.querySelectorAll('path')].filter(p => {
-    const rgb = (p.getAttribute('fill') || '').match(/\d+/g);
-    if (!rgb) return true;
-    const lum = (+rgb[0]) * 0.299 + (+rgb[1]) * 0.587 + (+rgb[2]) * 0.114;
-    return lum < 128;
-  }).map(p => applyMatrixToD(p.getAttribute('d'), m)).filter(Boolean);
-
-  // ImageTracer emits one <path> per dark shape, with that shape's own holes
+  // ImageTracer emits one <path> per shape, with that shape's own holes
   // appended (it finds each hole's parent by point-in-polygon). So each <path>
   // is already one selectable region: holes stay see-through under even-odd,
   // and a shape sitting inside another's hole (dot in a ring, art inside a
   // frame) is its own path. Don't flatten and re-nest these: a bbox re-nest
   // merged everything inside a frame into one unselectable path.
-  const regions = paths;
+  // Dark paths → Etch. Light paths are dropped (Ignore White, our default)
+  // or kept as white Free shapes (Illustrator's default), listed first so
+  // they sit under the black and the black edges win where they meet.
+  const doc = new DOMParser().parseFromString(svgStr, 'image/svg+xml');
+  const regions = [...doc.querySelectorAll('path')].map(p => {
+    const rgb = (p.getAttribute('fill') || '').match(/\d+/g);
+    const dark = !rgb || (+rgb[0]) * 0.299 + (+rgb[1]) * 0.587 + (+rgb[2]) * 0.114 < 128;
+    return { dark, d: applyMatrixToD(p.getAttribute('d'), m) };
+  }).filter(r => r.d && (r.dark || !ignoreWhite))
+    .sort((a, b) => a.dark - b.dark);
 
   if (!regions.length) return null;
 
-  const base = { fill: '#000000', stroke: 'none', strokeWidth: 1,
-                 processType: 'etch', visible: true, locked: false, rotation: 0 };
+  const base = { stroke: 'none', strokeWidth: 1, visible: true, locked: false, rotation: 0 };
   let n = 0;
-  const children = regions.map(d => ({
+  const children = regions.map(({ dark, d }) => ({
     id: uid('tp'), type: 'path', name: `Path ${++n}`,
     attrs: { d, fillRule: 'evenodd' }, ...base,
+    fill: dark ? '#000000' : '#FFFFFF', processType: dark ? 'etch' : 'free',
   }));
   return children.length === 1
     ? { ...children[0], name: sh.name }
