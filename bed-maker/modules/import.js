@@ -111,8 +111,12 @@ function applyFit(p, fit) {
   const bb = fit.bbox;
   p.innerSVG = fit.innerSVG;
   if (bb) {
+    // bb is in viewBox units, which aren't always px: Illustrator writes points (72/in).
+    // The piece's current size ÷ viewBox gives px per unit.
+    const [, , vw, vh] = p.viewBox.split(/[\s,]+/).map(Number);
+    const k = Math.min(p.natWpx / vw, p.natHpx / vh) || 1;
     p.viewBox = `${bb.x} ${bb.y} ${bb.w} ${bb.h}`;
-    p.natWpx = bb.w; p.natHpx = bb.h;
+    p.natWpx = bb.w * k; p.natHpx = bb.h * k;
   }
   p.natWIn = pxToIn(p.natWpx);
   p.natHIn = pxToIn(p.natHpx);
