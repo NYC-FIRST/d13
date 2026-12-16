@@ -369,11 +369,7 @@ tools.register('select', {
       this._startPt = raw;
       this._target = null; // signals multi-select
       this._origBBox = computeCompoundBBox(shapes);
-      this._origs = shapes.map(sh => ({
-        id: sh.id,
-        snap: snapshotGeom(sh),
-        bbox: { ...artboard.getShapeBBox(sh) },
-      }));
+      this._origs = _multiOrigs(shapes);
     }
   },
   _doResize(raw, event) {
@@ -437,22 +433,7 @@ tools.register('select', {
         snapped = artboard.snapPoint(raw);
       }
       const { nx, ny, nw, nh } = _resizeBBox(h, b, snapped, { shift: event.shiftKey, alt: event.altKey });
-      const nb = { x: nx, y: ny, w: nw, h: nh };
-      const sx = nw / Math.max(0.0001, b.w), sy = nh / Math.max(0.0001, b.h);
-
-      store.patch(() => {
-        for (const o of this._origs) {
-          const sh = store.findShape(o.id);
-          if (!sh) continue;
-          const newShBBox = {
-            x: nb.x + (o.bbox.x - b.x) * sx,
-            y: nb.y + (o.bbox.y - b.y) * sy,
-            w: Math.max(0.0001, o.bbox.w * sx),
-            h: Math.max(0.0001, o.bbox.h * sy),
-          };
-          setGeomFromBBox(sh, o.snap, newShBBox);
-        }
-      }, 'transform');
+      store.patch(() => _scaleMulti(this._origs, b, { x: nx, y: ny, w: nw, h: nh }), 'transform');
     }
   },
   _doRotate(raw, event) {
@@ -1402,7 +1383,7 @@ function drawSingleSelection(sh, b) {
   updateStatusSel();
 }
 
-function computeCompoundBBox(shapes) {
+export function computeCompoundBBox(shapes) {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const sh of shapes) {
     const b = artboard.getShapeBBox(sh);
@@ -2261,6 +2242,34 @@ export function nudgeShape(sh, dx, dy) {
     case 'path':    sh.attrs.d = translatePathD(sh.attrs.d, dx, dy); break;
     case 'rawsvg':  sh.attrs.x += dx; sh.attrs.y += dy; break;
   }
+}
+
+function _multiOrigs(shapes) {
+  return shapes.map(sh => ({ id: sh.id, snap: snapshotGeom(sh), bbox: { ...artboard.getShapeBBox(sh) } }));
+}
+
+// Scale several shapes together so their compound bbox goes from b to nb.
+// A rotated shape's own width/height axes don't line up with the page, so each
+// takes the page scale along its direction (at 90° they swap).
+// ponytail: exact at 0/90/180/270° or uniform scale; other angles would need shear.
+function _scaleMulti(origs, b, nb) {
+  const sx = nb.w / Math.max(0.0001, b.w), sy = nb.h / Math.max(0.0001, b.h);
+  for (const o of origs) {
+    const sh = store.findShape(o.id);
+    if (!sh) continue;
+    const a = (o.snap.rotation || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    const w = Math.max(0.0001, o.bbox.w * Math.hypot(sx * c, sy * s));
+    const h = Math.max(0.0001, o.bbox.h * Math.hypot(sx * s, sy * c));
+    const cx = nb.x + (o.bbox.x + o.bbox.w / 2 - b.x) * sx;
+    const cy = nb.y + (o.bbox.y + o.bbox.h / 2 - b.y) * sy;
+    setGeomFromBBox(sh, o.snap, { x: cx - w / 2, y: cy - h / 2, w, h });
+  }
+}
+
+// Inspector X/Y/W/H with 2+ shapes selected: same math as dragging the box.
+export function resizeSelectionTo(shapes, nb) {
+  const b = computeCompoundBBox(shapes), origs = _multiOrigs(shapes);
+  store.commit(() => _scaleMulti(origs, b, nb), 'transform-input');
 }
 
 function setGeomFromBBox(sh, snap, nb) {
