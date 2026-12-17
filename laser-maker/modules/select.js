@@ -726,15 +726,15 @@ tools.register('direct', {
     if (effectiveHit) {
       if (store.get().selection[0] !== effectiveHit) selectedAnchors = [];
       store.patch(st => st.selection = [effectiveHit], 'selection');
-    } else if (store.get().selection.length) {
-      // Anchor marquee
+    } else {
+      // Anchor marquee over every shape, selected or not (Illustrator)
       this._mode = 'marquee';
       this._marqueeStart = raw;
+      this._marqueePts = _canvasAnchors();
+      if (!event.shiftKey && selectedAnchors.length) { selectedAnchors = []; renderOverlay(); }
       this._marqueeRect = makeMarquee();
-      this._anchorBase = event.shiftKey ? [...selectedAnchors] : [];
-      if (!event.shiftKey) { selectedAnchors = []; renderOverlay(); }
-    } else {
-      store.patch(st => st.selection = [], 'selection');
+      this._marqueeDots = svgNS('g');
+      this._marqueeDots.setAttribute('pointer-events', 'none');
     }
   },
 
@@ -862,27 +862,14 @@ tools.register('direct', {
       const w = Math.abs(a.x - b.x), h = Math.abs(a.y - b.y);
       setAttrs(this._marqueeRect, { x, y, width: w, height: h });
 
-      const s = store.get();
-      const inRect = [];
-      for (const id of s.selection) {
-        const sh = store.findShape(id);
-        if (!sh) continue;
-        const rot = sh.rotation || 0;
-        const bb = rot ? artboard.getShapeBBox(sh) : null;
-        const rcx = bb ? bb.x + bb.w / 2 : 0, rcy = bb ? bb.y + bb.h / 2 : 0;
-        const pts = anchorPoints(sh);
-        for (let i = 0; i < pts.length; i++) {
-          const p = rot ? rotatePoint(pts[i].x, pts[i].y, rcx, rcy, rot) : pts[i];
-          if (p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h) {
-            inRect.push({ shapeId: id, idx: i });
-          }
-        }
-      }
-      const base = this._anchorBase.filter(a => !inRect.some(b => b.shapeId === a.shapeId && b.idx === a.idx));
-      selectedAnchors = [...base, ...inRect];
-      renderOverlay();
-      // renderOverlay calls replaceChildren() — re-insert marquee so it's visible.
-      overlay.insertBefore(this._marqueeRect, overlay.firstChild);
+      // Preview the points the box holds; the selection itself changes on release.
+      const hs = ANCHOR_SIZE / store.get().viewport.zoom;
+      this._marqueeDots.replaceChildren(..._pointsInBox(this._marqueePts, { x, y, w, h }).map(p => {
+        const dot = svgNS('rect');
+        setAttrs(dot, { x: p.x - hs / 2, y: p.y - hs / 2, width: hs, height: hs, class: 'anchor selected' });
+        return dot;
+      }));
+      overlay.append(this._marqueeRect, this._marqueeDots); // an overlay redraw mid-drag drops them
     }
   },
 
@@ -894,10 +881,11 @@ tools.register('direct', {
       directCWActiveCorner = null;
     }
     if (this._mode === 'marquee' && this._marqueeRect) {
-      // Plain click on empty (no drag) = deselect all, per spec
-      const r = this._marqueeRect;
-      if (!event?.shiftKey && !(+r.getAttribute('width') || +r.getAttribute('height'))) store.patch(st => st.selection = [], 'selection');
+      const [x, y, w, h] = ['x', 'y', 'width', 'height'].map(k => +this._marqueeRect.getAttribute(k));
       this._marqueeRect.remove(); this._marqueeRect = null;
+      this._marqueeDots.remove(); this._marqueeDots = null;
+      _endAnchorMarquee(this._marqueePts, w || h ? { x, y, w, h } : null, event?.shiftKey);
+      this._marqueePts = null;
     }
     clearGuides();
     this._mode = null;
@@ -1263,17 +1251,18 @@ function renderOverlay() {
     return;
   }
 
-  if (isAnchorTool(s.activeTool) && s.selection.length === 1) {
-    const sel = store.findShape(s.selection[0]);
+  if (isAnchorTool(s.activeTool)) {
     // Whole group picked (Alt+click climb): show every shape's anchors, like Illustrator.
     // ponytail: ignores group rotation (same as A inside isolation) — map through the
     // group transform if rotated groups need direct editing.
-    if (sel?.type === 'group') {
-      const walk = g => g.children?.forEach(c => c.type === 'group' ? walk(c) : drawAnchors(c.id));
-      walk(sel);
-    } else {
-      drawAnchors(s.selection[0]);
-    }
+    const draw = sh => {
+      if (sh?.type === 'group') { sh.children?.forEach(draw); return; }
+      if (!sh) return;
+      // Text and images have no points; among several shapes, outline them so they show as selected.
+      if (s.selection.length > 1 && !anchorPoints(sh).length) _drawSelBox(sh, artboard.getShapeBBox(sh));
+      else drawAnchors(sh.id);
+    };
+    s.selection.forEach(id => draw(store.findShape(id)));
     return;
   }
 
@@ -1291,6 +1280,13 @@ function renderOverlay() {
   }
 
   _drawAltCloneIndicator(s);
+}
+
+function _drawSelBox(sh, b) {
+  const o = svgNS('rect');
+  setAttrs(o, { x: b.x, y: b.y, width: b.w, height: b.h, class: 'sel-box' });
+  if (sh.rotation) o.setAttribute('transform', `rotate(${sh.rotation} ${b.x + b.w/2} ${b.y + b.h/2})`);
+  overlay.appendChild(o);
 }
 
 function drawSingleSelection(sh, b) {
@@ -1402,14 +1398,7 @@ function drawMultiSelection(items) {
   if (!items.length) { updateStatusSel(); return; }
   const z = store.get().viewport.zoom;
   for (const { sh, b } of items) {
-    // per-shape outline (thin)
-    const o = svgNS('rect');
-    setAttrs(o, { x: b.x, y: b.y, width: b.w, height: b.h, class: 'sel-box' });
-    if (sh.rotation) {
-      const cx = b.x + b.w/2, cy = b.y + b.h/2;
-      o.setAttribute('transform', `rotate(${sh.rotation} ${cx} ${cy})`);
-    }
-    overlay.appendChild(o);
+    _drawSelBox(sh, b); // per-shape outline (thin)
   }
 
   const gb = computeCompoundBBox(items.map(i => i.sh));
@@ -1642,6 +1631,52 @@ for (const name of ['add-anchor', 'delete-anchor']) {
     onActivate() { hoveredSegment = null; directHoveredCorner = null; renderOverlay(); },
     onDeactivate() { hoveredSegment = null; },
   });
+}
+
+// =============== Anchor marquee (A) ==============================
+// Every anchor a box can pick, where it's drawn. Skips locked and hidden shapes, and
+// everything outside an isolated group.
+// ponytail: ignores group rotation, like drawAnchors — fix both together.
+function _canvasAnchors() {
+  const s = store.get(), out = [];
+  const walk = sh => {
+    if (sh.locked || sh.visible === false) return;
+    if (sh.type === 'group') { sh.children?.forEach(walk); return; }
+    const b = sh.rotation ? artboard.getShapeBBox(sh) : null;
+    anchorPoints(sh).forEach((a, idx) => {
+      const p = b ? rotatePoint(a.x, a.y, b.x + b.w / 2, b.y + b.h / 2, sh.rotation) : a;
+      out.push({ shapeId: sh.id, idx, x: p.x, y: p.y });
+    });
+  };
+  (s.isolationGroup ? store.findShape(s.isolationGroup)?.children ?? [] : s.shapes).forEach(walk);
+  return out;
+}
+
+const _pointsInBox = (pts, b) => pts.filter(p => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
+
+// box null = plain click on empty space: deselect. Shift adds to what was picked.
+function _endAnchorMarquee(pts, box, shift) {
+  if (!box && shift) return;
+  const picked = box ? _pointsInBox(pts, box).map(({ shapeId, idx }) => ({ shapeId, idx })) : [];
+  let ids = [...new Set(picked.map(a => a.shapeId))];
+  // Only crossed some lines: select those shapes so their points show.
+  if (box && !ids.length) {
+    const edge = outlineItem({ type: 'rect', attrs: box });
+    ids = [...new Set(pts.map(p => p.shapeId))].filter(id => {
+      const item = edge && outlineItem(store.findShape(id));
+      const hit = item?.intersects(edge);
+      item?.remove();
+      return hit;
+    });
+    edge?.remove();
+  }
+  store.patch(st => {
+    const base = shift ? selectedAnchors.filter(a => !picked.some(b => b.shapeId === a.shapeId && b.idx === a.idx)) : [];
+    // A selected group already covers the shapes inside it.
+    const keep = shift ? st.selection : [];
+    st.selection = [...keep, ...ids.filter(id => !keep.some(k => isInsideIsolationGroup(id, k)))];
+    selectedAnchors = [...base, ...picked];
+  }, 'selection');
 }
 
 function applyAnchorsDelta(sh, orig, idxs, dx, dy) {

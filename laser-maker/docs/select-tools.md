@@ -14,7 +14,8 @@ These two tools mirror Adobe Illustrator's `V` and `A` tools with the same conce
 - Double-click group = enter isolation mode; double-click text = enter text edit
 
 **Direct Select tool (A) — sub-object/anchor-level operations**
-- Click empty area: deselect all; drag empty = anchor marquee (selects anchors, not whole objects)
+- Click empty area: deselect all
+- Drag from empty area: anchor marquee. No click on the shape first: it picks the anchors of **every** unlocked, visible shape in the box, whatever was selected before (Illustrator). Shift adds. A box that only crosses lines selects those shapes so their points show. To leave artwork out of the box, lock it
 - Click object: select it and show its anchor points (hollow squares); does NOT deselect if clicking already-selected shape
 - Groups don't stop A: a click selects the innermost shape under the cursor, even deep inside a group (`hitLeaf()`). Empty space inside a group's bbox is empty space
 - Alt+click = Group Selection: first click selects the shape, each repeat click climbs one group level (stops at the isolated group). A selected group shows the anchors of every shape inside it
