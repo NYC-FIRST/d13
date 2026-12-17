@@ -49,6 +49,100 @@ function shapeToPaper(sh) {
 // (text, image, paper not loaded). Caller removes it.
 export function outlineItem(sh) { return ensurePaper() ? shapeToPaper(sh) : null; }
 
+// =============================================================================
+// Add / Delete Anchor Point (+ and - tools in select.js). Geometry only: `d` and
+// `corners` in, { d, corners, … } out, or null when the point isn't close enough.
+// =============================================================================
+
+// Subpaths as paper Paths. A last point within 0.01 of the first is the closing
+// segment, not an extra anchor — same rule as anchorMap(), so indices agree.
+function _loops(d) {
+  const item = new paper.CompoundPath(d);
+  for (const p of item.children) {
+    const a = p.firstSegment, z = p.lastSegment;
+    if (p.closed && p.segments.length > 2 && z.point.isClose(a.point, 0.01)) { a.handleIn = z.handleIn; z.remove(); }
+  }
+  return item;
+}
+
+function _nearest(item, pt) {
+  let best = null;
+  for (const p of item.children) {
+    const loc = p.segments.length > 1 && p.getNearestLocation(pt);
+    if (loc && (!best || loc.distance < best.distance)) best = loc;
+  }
+  return best;
+}
+
+// Index of a path's first anchor, counted across all loops.
+const _anchorBase = path => {
+  let n = 0;
+  for (const p of path.parent.children) { if (p === path) return n; n += p.segments.length; }
+  return n;
+};
+
+// Corner radii after anchor `at` was inserted (by = 1) or removed (by = -1).
+function _shiftCorners(corners, at, by) {
+  const out = {};
+  for (const [k, r] of Object.entries(corners || {})) {
+    const i = +k;
+    if (by < 0 && i === at) continue;
+    out[i >= at ? i + by : i] = r;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+// Put an anchor on the line at `pt` without changing the drawn shape. `gap` = too close
+// to an existing anchor to count as a click on the line.
+export function addAnchor(d, corners, pt, maxDist, gap) {
+  if (!ensurePaper()) return null;
+  const at = new paper.Point(pt.x, pt.y);
+  let item = _loops(d), loc = _nearest(item, at);
+  if (loc && corners && Object.keys(corners).length) {
+    // Live corners are measured from their neighbours, so a point too close to one (or
+    // on the round part itself) would change it. Turn the rounding into real curves then.
+    const drawn = _loops(applyPathCorners(d, corners)), drawnLoc = _nearest(drawn, at);
+    const base = _anchorBase(loc.path);
+    const squeezed = [loc.curve.segment1, loc.curve.segment2].some(sg => {
+      const r = Math.min(corners[base + sg.index] ?? 0, (sg.curve?.length ?? 0) / 2, (sg.previous?.curve?.length ?? 0) / 2);
+      return r > 0 && sg.point.getDistance(loc.point) / 2 < r;
+    });
+    if (squeezed || !drawnLoc.point.isClose(loc.point, 0.05)) { item.remove(); item = drawn; loc = drawnLoc; corners = null; }
+    else drawn.remove();
+  }
+  let out = null;
+  if (loc && loc.distance <= maxDist
+      && loc.point.getDistance(loc.curve.point1) > gap && loc.point.getDistance(loc.curve.point2) > gap) {
+    const idx = _anchorBase(loc.path) + loc.curve.index + 1;
+    loc.curve.divideAtTime(loc.time);
+    out = { d: item.pathData, corners: _shiftCorners(corners, idx, 1), idx };
+  }
+  item.remove();
+  return out;
+}
+
+// Remove the anchor at `pt` and join its neighbours, which keep their own handles.
+// A loop left with a single point is dropped. d is '' when nothing is left.
+export function removeAnchor(d, corners, pt, maxDist) {
+  if (!ensurePaper()) return null;
+  const at = new paper.Point(pt.x, pt.y), item = _loops(d);
+  let hit = null, min = maxDist;
+  for (const p of item.children) for (const sg of p.segments) {
+    const dist = sg.point.getDistance(at);
+    if (dist <= min && !(hit && dist === min)) { hit = sg; min = dist; }
+  }
+  let out = null;
+  if (hit) {
+    const path = hit.path, base = _anchorBase(path);
+    const gone = path.segments.length <= 2 ? path.segments.map(sg => base + sg.index) : [base + hit.index];
+    if (gone.length > 1 || path.segments.length === 1) path.remove(); else hit.remove();
+    for (const i of gone.reverse()) corners = _shiftCorners(corners, i, -1);
+    out = { d: item.children.length ? item.pathData : '', corners };
+  }
+  item.remove();
+  return out;
+}
+
 // Boolean-op input: one paper PathItem per selected shape. Groups (and nested
 // groups, e.g. expanded/ungrouped text) collapse to their combined geometry via
 // collectPaperPaths, so unite/subtract/intersect work on them like any path.

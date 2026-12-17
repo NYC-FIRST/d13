@@ -266,6 +266,13 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  // Add / Delete Anchor Point (Illustrator). Shift allowed: + is ⇧= on most keyboards.
+  if ((key === '+' || key === '=' || key === '-') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    tools.setActive(key === '-' ? 'delete-anchor' : 'add-anchor');
+    return;
+  }
+
   // Tool keys
   if (TOOL_KEYS[key] && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
     e.preventDefault();

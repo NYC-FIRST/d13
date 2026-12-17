@@ -118,7 +118,7 @@ Browser-based SVG vector editor for middle-school students designing laser-cut p
 
 `tools.js` is the tool registry. Each tool is an object with optional `pointerdown`, `pointermove`, `pointerup`, `keydown` handlers. Register with `registerTool(name, handler)`. Active tool routes all pointer events.
 
-Keyboard shortcuts in `keys.js` match Adobe Illustrator exactly — intentional so students transferring to Illustrator already know the keys: V=select, A=direct-select, M=rect, L=ellipse, `\`=line, P=pen, T=text, H=hand, O=reflect, Shift+M=shape-builder. Polygon has no dedicated key (same as Illustrator where it's a sub-tool). Never change tool keys away from their Illustrator equivalents — the goal is to teach Illustrator muscle memory.
+Keyboard shortcuts in `keys.js` match Adobe Illustrator exactly — intentional so students transferring to Illustrator already know the keys: V=select, A=direct-select, M=rect, L=ellipse, `\`=line, P=pen, T=text, H=hand, O=reflect, Shift+M=shape-builder, `+`/`=`=add anchor point, `-`=delete anchor point (both hidden: no button, Direct Select lights up). Polygon has no dedicated key (same as Illustrator where it's a sub-tool). Never change tool keys away from their Illustrator equivalents — the goal is to teach Illustrator muscle memory.
 
 ### Coordinate System
 
@@ -176,7 +176,7 @@ Even-odd is right for etch (holes read as see-through) but wrong for a **cut**: 
 | `shapes.js` | Drag-to-create tools: rect, ellipse, line, polygon |
 | `properties.js` | Inspector panel: position/size/rotation, fill/stroke, process type |
 | `layers.js` | Layers panel: reorder, lock/hide, group/ungroup |
-| `pathops.js` | Boolean ops (unite/subtract/intersect) via Paper.js; Offset Path via Clipper. Rect/ellipse offset analytically; everything else via `collectPaperPaths` (recursive, world coords) → Clipper. Groups offset as one combined outline around all descendant geometry, so image-traced groups and nested groups work; group rotation applied around group bbox center. Per shape in multi-select. Skips text/line/image. Each result is its own top-level layer inserted directly behind its source (never grouped with it — kids need to pick the outline alone); offsets become the selection. |
+| `pathops.js` | Boolean ops (unite/subtract/intersect) via Paper.js; `addAnchor`/`removeAnchor` for the + and - tools; Offset Path via Clipper. Rect/ellipse offset analytically; everything else via `collectPaperPaths` (recursive, world coords) → Clipper. Groups offset as one combined outline around all descendant geometry, so image-traced groups and nested groups work; group rotation applied around group bbox center. Per shape in multi-select. Skips text/line/image. Each result is its own top-level layer inserted directly behind its source (never grouped with it — kids need to pick the outline alone); offsets become the selection. |
 | `export.js` | Clean SVG export sized in inches. Toggle in export dialog switches between artboard bounds (default) and tight ink bounds (`_contentBBox`): geometry bbox + half stroke width, rotation-corrected, used for InDesign data merge / Illustrator tiling. Text always exports as outlines via `outlineText()` — the same engine as Convert to Vector (overlapping glyph contours merged, so a stroke has no lines inside letters); `<text>` is only a fallback if a font fails to load. |
 | `project-file.js` | Pure pack/unpack of the editable project inside an exported SVG. See "Reopening a project" |
 | `guides.js` | Smart snap guides: alignment detection with other shapes |

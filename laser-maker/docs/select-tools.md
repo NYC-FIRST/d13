@@ -32,6 +32,13 @@ These two tools mirror Adobe Illustrator's `V` and `A` tools with the same conce
 - Corner widgets appear only on the selected/hovered anchor of the shape — dragging ONE widget affects ONLY that vertex's corner radius
 - Per-vertex corner rounding stored in `cornerRadii` map (see below); select tool's uniform drag clears `cornerRadii`
 
+**Add / Delete Anchor Point (`+` or `=` / `-`) — hidden, key-only, as in Illustrator**
+- Separate tools (`add-anchor`, `delete-anchor` in `select.js`) that light up the Direct Select button. They stay on until another tool key; the cursor is a pen nib with + or −
+- `+`: click a line to put a point there. The outline never changes (curves are split, not redrawn) and the new point is picked. If a live corner would change, all rounding on that shape becomes real curves first
+- `-`: click a point to remove it. Its neighbours join and keep their own handles, so a closed line stays closed. Not the same as the Delete key, which opens the line
+- Alt swaps the two, Cmd/Ctrl borrows Direct Select. Both work on unselected shapes; a miss selects the shape under the cursor (so its points show) and explains in a toast
+- Geometry: `addAnchor()` / `removeAnchor()` in `pathops.js` (Paper.js). Rect, ellipse, line, polygon and star become a path
+
 **Key behavioral difference (matches Illustrator):**
 - V tool corner drag: all corners move uniformly
 - A tool corner drag: only the vertex whose widget you dragged changes

@@ -9,7 +9,8 @@ import { computeSnap, computePointSnap, renderGuides, clearGuides } from './guid
 import { enterTextEdit } from './type.js';
 import { enterIsolation, exitIsolation } from './group.js';
 import { applyMatrixToD } from './expand-svg.js';
-import { outlineItem } from './pathops.js';
+import { outlineItem, addAnchor, removeAnchor } from './pathops.js';
+import { toast } from './toast.js';
 import { anchorMap as _anchorMap, deleteAnchors } from './anchor-delete.js';
 
 const HANDLE_SIZE  = 8;     // CSS px
@@ -1110,7 +1111,7 @@ function _cornerKeyValid(sh, key) {
 // tool: an explicitly selected anchor, else the corner last touched via its widget
 // (the corner-rounding affordance doesn't select an anchor on its own).
 function _activeCornerKey(sh) {
-  if (store.get().activeTool !== 'direct') return null;
+  if (!isAnchorTool(store.get().activeTool)) return null;
   const anchors = selectedAnchors.filter(a => a.shapeId === sh.id);
   if (anchors.length === 1) {
     const idx = anchors[0].idx;
@@ -1262,7 +1263,7 @@ function renderOverlay() {
     return;
   }
 
-  if (s.activeTool === 'direct' && s.selection.length === 1) {
+  if (isAnchorTool(s.activeTool) && s.selection.length === 1) {
     const sel = store.findShape(s.selection[0]);
     // Whole group picked (Alt+click climb): show every shape's anchors, like Illustrator.
     // ponytail: ignores group rotation (same as A inside isolation) — map through the
@@ -1475,7 +1476,8 @@ function drawAnchors(id) {
   }
 
   // Corner widgets — selective visibility per corner (rect)
-  if (sh.type === 'rect') {
+  const widgets = store.get().activeTool === 'direct'; // + and - only deal in points
+  if (widgets && sh.type === 'rect') {
     const cnames = ['nw', 'ne', 'se', 'sw'];
     const cwb = { x: sh.attrs.x, y: sh.attrs.y, w: sh.attrs.w, h: sh.attrs.h };
     const cwcx = cwb.x + cwb.w / 2, cwcy = cwb.y + cwb.h / 2;
@@ -1503,7 +1505,7 @@ function drawAnchors(id) {
   }
 
   // Corner widgets — path, polygon, star
-  {
+  if (widgets) {
     for (const info of shapeCornerInfosWithR(sh)) {
       const strIdx = String(info.idx);
       if (directCWActiveCorner !== null) {
@@ -1559,6 +1561,87 @@ function drawAnchors(id) {
       }
     }
   }
+}
+
+// =============== Add / Delete Anchor Point tools ==============================
+// Hidden like Illustrator's: no button, + (or =) and - keys only. Each click adds or
+// removes one point and the tool stays on. Alt swaps the two, Cmd/Ctrl borrows A.
+const ANCHOR_HIT = 8;  // CSS px: how near a click must be to a line or point
+const ANCHOR_GAP = 4;  // CSS px: nearer than this to a point isn't "on the line"
+
+function isAnchorTool(name) { return name === 'direct' || name === 'add-anchor' || name === 'delete-anchor'; }
+
+// Shapes a click may edit: selected ones first (their points are showing), then the
+// one under the cursor.
+function _anchorTargets(event) {
+  const s = store.get(), out = [];
+  const add = sh => {
+    if (!sh || sh.locked || sh.visible === false || out.includes(sh)) return;
+    if (sh.type === 'group') sh.children.forEach(add); else out.push(sh);
+  };
+  s.selection.forEach(id => add(store.findShape(id)));
+  const hit = hitLeaf(event.clientX, event.clientY);
+  if (hit && (!s.isolationGroup || isInsideIsolationGroup(hit, s.isolationGroup))) add(store.findShape(hit));
+  return { targets: out, hit };
+}
+
+function _editAnchorAt(adding, raw, event) {
+  const z = store.get().viewport.zoom;
+  const { targets, hit } = _anchorTargets(event);
+  for (const sh of targets) {
+    const p = _asPath(sh);
+    if (!p?.d) continue;
+    let pt = raw;
+    if (sh.rotation) {
+      const b = artboard.getShapeBBox(sh);
+      pt = rotatePoint(raw.x, raw.y, b.x + b.w / 2, b.y + b.h / 2, -sh.rotation);
+    }
+    const res = adding ? addAnchor(p.d, p.corners, pt, ANCHOR_HIT / z, ANCHOR_GAP / z)
+                       : removeAnchor(p.d, p.corners, pt, ANCHOR_HIT / z);
+    if (!res) continue;
+    store.commit(st => {
+      const inSel = st.selection.length === 1 && isInsideIsolationGroup(sh.id, st.selection[0]);
+      if (res.d) {
+        _writePath(sh, { d: applyMatrixToD(res.d, [1, 0, 0, 1, 0, 0]), corners: res.corners });
+        if (!inSel) st.selection = [sh.id];
+      } else {
+        const gone = new Set([sh.id]);
+        st.shapes = st.shapes.filter(x => x.id !== sh.id);
+        removeIdsFromGroups(st.shapes, gone);
+        st.selection = st.selection.filter(id => id !== sh.id);
+      }
+      selectedAnchors = adding ? [{ shapeId: sh.id, idx: res.idx }] : []; // the new point is picked
+      directFocusedCorner = null;
+      hoveredSegment = null;
+    }, adding ? 'add-anchor' : 'delete-anchor');
+    return;
+  }
+  // Missed. Show the points of the shape under the cursor so there is something to aim at.
+  const hitTarget = targets.find(sh => sh.id === hit);
+  if (hitTarget && !store.get().selection.some(id => isInsideIsolationGroup(hit, id))) {
+    selectedAnchors = [];
+    store.patch(st => st.selection = [hit], 'selection');
+  }
+  toast(adding ? 'Click on a line to add a point' : 'Click on a point to remove it');
+}
+
+for (const name of ['add-anchor', 'delete-anchor']) {
+  const direct = tools.handlers.get('direct');
+  tools.register(name, {
+    onDown(a) {
+      this._borrowed = a.event.metaKey || a.event.ctrlKey;
+      if (this._borrowed) direct.onDown(a);
+      else _editAnchorAt((name === 'add-anchor') !== a.event.altKey, a.raw, a.event);
+    },
+    onMove(a) { if (this._borrowed) direct.onMove(a); },
+    onUp(a) { if (this._borrowed) direct.onUp(a); this._borrowed = false; },
+    onHover(a) {
+      if ((name === 'add-anchor') !== a.event.altKey) { direct.onHover(a); return; } // lights up the line
+      if (hoveredSegment) { hoveredSegment = null; renderOverlay(); }
+    },
+    onActivate() { hoveredSegment = null; directHoveredCorner = null; renderOverlay(); },
+    onDeactivate() { hoveredSegment = null; },
+  });
 }
 
 function applyAnchorsDelta(sh, orig, idxs, dx, dy) {
@@ -2432,16 +2515,10 @@ function _deletePickedAnchors() {
     for (const [id, idxs] of byShape) {
       const sh = store.findShape(id);
       if (!sh) continue;
-      const orig = snapshotGeom(sh);
-      if (sh.type === 'ellipse') { sh.type = 'path'; sh.attrs = { d: _ellipseD(orig.attrs) }; }
-      else if (sh.type !== 'path' && sh.type !== 'line') applyAnchorsDelta(sh, orig, [0], 0, 0); // → path
-      const left = sh.type === 'path'
-        ? deleteAnchors(_parseAllPathSegs(sh.attrs.d), sh.attrs.corners, edge ? [] : idxs, edge)
-        : { d: '' }; // a line has nothing left without one of its ends
-      if (!left.d) { empty.add(id); continue; }
-      sh.attrs.d = left.d;
-      if (left.corners) sh.attrs.corners = left.corners; else delete sh.attrs.corners;
-      _keepRotPivot(sh, orig);
+      const p = _asPath(sh);
+      if (!p) continue;
+      const left = deleteAnchors(_parseAllPathSegs(p.d), p.corners, edge ? [] : idxs, edge);
+      if (left.d) _writePath(sh, left); else empty.add(id);
     }
     st.shapes = st.shapes.filter(sh => !empty.has(sh.id));
     removeIdsFromGroups(st.shapes, empty);
@@ -2450,6 +2527,32 @@ function _deletePickedAnchors() {
     directFocusedCorner = null;
     hoveredSegment = null;
   }, 'delete');
+}
+
+// Any shape with anchors as path attrs, same anchor order; null for text, images, groups.
+function _asPath(sh) {
+  const a = sh.attrs;
+  switch (sh.type) {
+    case 'path': return a;
+    case 'line': return { d: `M ${a.x1} ${a.y1} L ${a.x2} ${a.y2}` };
+    case 'ellipse': return { d: _ellipseD(a) };
+    case 'rect': case 'polygon': case 'star': {
+      const copy = snapshotGeom(sh);
+      applyAnchorsDelta(copy, snapshotGeom(sh), [0], 0, 0);
+      return copy.attrs;
+    }
+  }
+  return null;
+}
+
+// Store edited path geometry on a shape (which becomes a path) without it shifting.
+function _writePath(sh, { d, corners }) {
+  const orig = snapshotGeom(sh);
+  const attrs = sh.type === 'path' ? sh.attrs : {};
+  sh.type = 'path';
+  sh.attrs = { ...attrs, d };
+  if (corners) sh.attrs.corners = corners; else delete sh.attrs.corners;
+  _keepRotPivot(sh, orig);
 }
 
 // Same anchor order as anchorPoints(): top, right, bottom, left.
@@ -2468,7 +2571,7 @@ window.addEventListener('keydown', e => {
     const s = store.get();
     if (!s.selection.length) return;
     e.preventDefault();
-    if (s.activeTool === 'direct' && selectedAnchors.length) { _deletePickedAnchors(); return; }
+    if (isAnchorTool(s.activeTool) && selectedAnchors.length) { _deletePickedAnchors(); return; }
     store.commit(st => {
       const ids = new Set(st.selection);
       // Remove from top-level shapes
@@ -2507,10 +2610,10 @@ window.addEventListener('keydown', e => {
 
 // Alt key tracking for clone-drag indicator
 window.addEventListener('keydown', e => {
-  if (e.key === 'Alt' && !_altHeld) { _altHeld = true; renderOverlay(); }
+  if (e.key === 'Alt' && !_altHeld) { _altHeld = true; document.body.classList.add('alt-held'); renderOverlay(); }
 });
 window.addEventListener('keyup', e => {
-  if (e.key === 'Alt' && _altHeld) { _altHeld = false; renderOverlay(); }
+  if (e.key === 'Alt' && _altHeld) { _altHeld = false; document.body.classList.remove('alt-held'); renderOverlay(); }
 });
 
 

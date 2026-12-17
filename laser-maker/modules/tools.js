@@ -10,6 +10,8 @@ const SMART_SNAP_TOOLS = new Set(['rect', 'ellipse', 'line', 'polygon', 'star', 
 const TOOL_LABELS = {
   select:       'Select',
   direct:       'Direct Select',
+  'add-anchor':    'Add Anchor Point',
+  'delete-anchor': 'Delete Anchor Point',
   rect:         'Rectangle',
   ellipse:      'Ellipse',
   line:         'Line',
@@ -21,6 +23,9 @@ const TOOL_LABELS = {
   shapebuilder: 'Shape Builder',
   reflect:      'Reflect',
 };
+
+// Key-only tools light up the button of the tool they belong to.
+const TOOL_BUTTON = { 'add-anchor': 'direct', 'delete-anchor': 'direct' };
 
 class Tools {
   constructor() {
@@ -50,7 +55,7 @@ class Tools {
   _updateUI() {
     const s = store.get();
     document.querySelectorAll('.tool').forEach(b => {
-      b.classList.toggle('active', b.dataset.tool === s.activeTool);
+      b.classList.toggle('active', b.dataset.tool === (TOOL_BUTTON[s.activeTool] || s.activeTool));
     });
     // Preserve isolation-active class — only swap the tool- class
     const isolated = this.area.classList.contains('isolation-active');
