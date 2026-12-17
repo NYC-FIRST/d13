@@ -172,6 +172,7 @@ Even-odd is right for etch (holes read as see-through) but wrong for a **cut**: 
 | `artboard.js` | Viewport (zoom/pan/fit), grid, shape rendering, coordinate conversion |
 | `select.js` | Selection, transform handles, marquee, direct anchor editing |
 | `anchor-delete.js` | Pure (no-DOM) `deleteAnchors()`: Illustrator's Delete for anchors or a line picked with A (a loop that loses something opens; untouched loops are copied as is), plus `anchorMap()`, the anchor index ↔ segment index map `select.js` uses everywhere. Self-check: `node --no-warnings laser-maker/tools/anchor-delete-check.mjs` |
+| `curve-bend.js` | Pure (no-DOM) curve editing for A: `bendCurve()` (drag a curved line) and `moveHandles()` (drag a handle; smooth points stay smooth). Self-check: `node --no-warnings laser-maker/tools/curve-bend-check.mjs` |
 | `pen.js` | Bézier pen tool; click=corner, drag=curve |
 | `shapes.js` | Drag-to-create tools: rect, ellipse, line, polygon |
 | `properties.js` | Inspector panel: position/size/rotation, fill/stroke, process type |

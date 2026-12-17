@@ -18,6 +18,7 @@ These two tools mirror Adobe Illustrator's `V` and `A` tools with the same conce
 - Drag from empty area: anchor marquee. No click on the shape first: it picks the anchors of **every** unlocked, visible shape in the box, whatever was selected before (Illustrator). Shift adds. A box that only crosses lines selects those shapes so their points show. To leave artwork out of the box, lock it
 - First click on a shape, selected or not, picks what's under the cursor: a **line** (blue, its points stay hollow), or **every point** when it lands on the fill. Text and images have no points, so they are just selected
 - Press and drag in one go moves what was picked. All of a shape's points = a plain move (a rect stays a rect); some of them reshape it (rect, ellipse, polygon, star become a path). A click without a 3 px drag changes nothing and leaves no undo step
+- Dragging one **curved** line bends it: its ends stay and the spot you grabbed follows the pointer. A straight line moves with its ends
 - Pressing something already picked keeps the rest, so it all drags together; releasing without a drag leaves only that one
 - Shift+click adds a line, point or shape, or drops it if already picked
 - Groups don't stop A: a click selects the innermost shape under the cursor, even deep inside a group (`hitLeaf()`). Empty space inside a group's bbox is empty space
@@ -31,7 +32,7 @@ These two tools mirror Adobe Illustrator's `V` and `A` tools with the same conce
   - Nothing picked, or every anchor: the whole shape goes
   - Rect/ellipse/polygon/star become a path first. The shape stays selected, so a second Delete removes the rest
 - Double-click segment (path only): toggle straight ↔ bezier curve
-- Drag bezier handle (circle): move a control point for that curve. Handles show for one picked point or picked lines, not for several points
+- Drag bezier handle (circle): move a control point for that curve. On a smooth point the opposite handle turns with it and keeps its length (bending does the same); Alt splits them. Geometry: `curve-bend.js`. Handles show for one picked point or picked lines, not for several points
 - Corner widgets appear only on the selected/hovered anchor of the shape — dragging ONE widget affects ONLY that vertex's corner radius
 - Per-vertex corner rounding stored in `cornerRadii` map (see below); select tool's uniform drag clears `cornerRadii`
 

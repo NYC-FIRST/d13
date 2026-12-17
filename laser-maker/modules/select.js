@@ -12,6 +12,7 @@ import { applyMatrixToD } from './expand-svg.js';
 import { outlineItem, addAnchor, removeAnchor } from './pathops.js';
 import { toast } from './toast.js';
 import { anchorMap as _anchorMap, deleteAnchors } from './anchor-delete.js';
+import { moveHandles, bendCurve, grabT } from './curve-bend.js';
 
 const HANDLE_SIZE  = 8;     // CSS px
 const ROT_OFFSET   = 22;    // CSS px above bbox
@@ -557,6 +558,7 @@ tools.register('direct', {
   _startDrag(raw, wholeId = null) {
     this._mode = 'anchor';
     this._moved = false;
+    this._bend = null;
     this._rawStart = raw;
     this._snapStart = artboard.snapPoint(raw);
     this._origsByShape = new Map();
@@ -583,6 +585,7 @@ tools.register('direct', {
       const sh = store.findShape(shapeId);
       this._cpOrigSegs = sh?.type === 'path' ? _parseAllPathSegs(sh.attrs.d) : null;
       this._cpOrigRot = sh?.rotation || 0;
+      this._moved = false;
       this._cpOrig = sh ? snapshotGeom(sh) : null;
       store.beginTransaction();
       return;
@@ -723,6 +726,9 @@ tools.register('direct', {
       else if (had) this._onClickOnly = () => _pickOnly(effectiveHit, picks);
       else _pickOnly(effectiveHit, picks);
       this._startDrag(raw, picks.length ? null : effectiveHit);
+      // One curved line on its own: dragging bends it (straight lines move with their ends).
+      if (seg && selectedAnchors.length === 2 && selectedAnchors.every(a => a.lines)) this._bend = _curveGrab(sh, seg, raw);
+      if (this._bend) this._mode = 'bend';
     } else {
       // Anchor marquee over every shape, selected or not (Illustrator)
       this._mode = 'marquee';
@@ -808,8 +814,24 @@ tools.register('direct', {
       store.patch(() => {
         const sh = store.findShape(this._cpShapeId);
         if (!sh || !this._cpOrigSegs) return;
-        sh.attrs.d = _rebuildPathCP(this._cpOrigSegs, this._cpSegIdx, this._cpRole, ldx, ldy);
+        this._moved = true;
+        sh.attrs.d = moveHandles(this._cpOrigSegs, [{ si: this._cpSegIdx, role: this._cpRole, dx: ldx, dy: ldy }], event.altKey);
         _keepRotPivot(sh, this._cpOrig);
+      }, 'transform');
+      return;
+    }
+    if (this._mode === 'bend') {
+      const dx = raw.x - this._rawStart.x, dy = raw.y - this._rawStart.y;
+      if (!this._moved && Math.hypot(dx, dy) < DRAG_MIN / store.get().viewport.zoom) return;
+      this._moved = true;
+      const { id, orig, segs, si, t } = this._bend;
+      const l = rotatePoint(dx, dy, 0, 0, -(orig.rotation || 0));
+      store.patch(() => {
+        const sh = store.findShape(id);
+        if (!sh) return;
+        sh.type = 'path';
+        sh.attrs = { ...(orig.type === 'path' && orig.attrs), d: bendCurve(segs, si, t, l.x, l.y, event.altKey) };
+        _keepRotPivot(sh, orig);
       }, 'transform');
       return;
     }
@@ -876,8 +898,8 @@ tools.register('direct', {
   },
 
   onUp({ event }) {
-    if (this._mode === 'cp') store.endTransaction('cp-move');
-    if (this._mode === 'anchor') {
+    if (this._mode === 'cp') this._moved ? store.endTransaction('cp-move') : store.cancelTransaction();
+    if (this._mode === 'anchor' || this._mode === 'bend') {
       if (this._moved) store.endTransaction('anchor-move');
       else {
         store.cancelTransaction(); // a click leaves no undo step
@@ -2092,26 +2114,6 @@ function getPathCPs(d, selectedAnchorIdxs) {
   return cps;
 }
 
-// Rebuild path moving a single bezier control point by (dx, dy).
-function _rebuildPathCP(origSegs, segIdx, role, dx, dy) {
-  let d = '';
-  for (let si = 0; si < origSegs.length; si++) {
-    const s = origSegs[si];
-    if (s.isZ) { d += ' Z'; continue; }
-    if (si !== segIdx) { d += ' ' + s.rawSegment; continue; }
-    const nums = [...s.nums];
-    const ucmd = s.cmd.toUpperCase();
-    if (ucmd === 'C') {
-      if (role === 'cp1')      { nums[0] += dx; nums[1] += dy; }
-      else if (role === 'cp2') { nums[2] += dx; nums[3] += dy; }
-    } else if (ucmd === 'Q' && role === 'cp1') {
-      nums[0] += dx; nums[1] += dy;
-    }
-    d += ' ' + s.cmd + ' ' + nums.map(n => n.toFixed(3)).join(' ');
-  }
-  return d.trim();
-}
-
 // =============== Segment hit helpers ==============================
 
 function distToCubicBezier(p, p0, cp1, cp2, p1, samples = 24) {
@@ -2148,6 +2150,16 @@ function distToSegment(p, a, b) {
   if (lenSq === 0) return Math.hypot(p.x - a.x, p.y - a.y);
   const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq));
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+// What bending the line under the pointer needs, or null when that line is straight.
+function _curveGrab(sh, { idx1, idx2 }, raw) {
+  const segs = _parseAllPathSegs(_asPath(sh).d), { toSeg, closers } = _anchorMap(segs);
+  const si = idx2 < idx1 ? closers.get(idx2) : toSeg[idx2];
+  if (segs[si]?.cmd !== 'C') return null;
+  const b = artboard.getShapeBBox(sh);
+  const pt = rotatePoint(raw.x, raw.y, b.x + b.w / 2, b.y + b.h / 2, -(sh.rotation || 0));
+  return { id: sh.id, orig: snapshotGeom(sh), segs, si, t: grabT(segs, si, pt) };
 }
 
 // The line a click picks. On a filled shape only its edge counts, so the rest of the
