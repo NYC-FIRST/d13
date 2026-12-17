@@ -66,11 +66,17 @@ function shapeToPaperItem(sh) {
 }
 
 
-// True overlap test: bbox reject, then boundary crossing, then containment.
+// True overlap test: bbox reject, then boundary crossing, then containment. With no
+// crossing, each loop lies fully inside or outside the other shape, so one point per
+// loop decides. (Not the bbox center: that can fall in a hole, e.g. a square laid
+// over a hole to fill it.)
 function pairOverlaps(a, b) {
   if (!a.bounds.intersects(b.bounds)) return false;
   if (a.intersects(b)) return true; // boundaries cross
-  return a.contains(b.bounds.center) || b.contains(a.bounds.center); // one inside other
+  return loopInside(a, b) || loopInside(b, a);
+}
+function loopInside(a, b) {
+  return (a.children || [a]).some(loop => loop.firstSegment && b.contains(loop.firstSegment.point));
 }
 function anyPairOverlaps(paths) {
   for (let i = 0; i < paths.length; i++)
