@@ -8,7 +8,7 @@ const parse = d => [...d.matchAll(/([MLCSQTAZ])([^MLCSQTAZ]*)/g)].map(([, cmd, a
   const nums = args.trim().split(/[\s,]+/).map(Number);
   return { cmd, nums, x: nums.at(-2), y: nums.at(-1), rawSegment: `${cmd} ${nums.join(' ')}` };
 });
-const del = (d, anchors, { corners, edge } = {}) => deleteAnchors(parse(d), corners, anchors, edge);
+const del = (d, anchors, { corners, edges } = {}) => deleteAnchors(parse(d), corners, anchors, edges);
 
 const OUTER = 'M 0 0 L 100 0 L 100 100 L 0 100 Z';
 const HOLE = 'M 60 60 L 60 80 L 80 80 L 80 60 Z';
@@ -27,9 +27,10 @@ assert.equal(del('M 0 0 L 10 0 L 20 0', [0]).d, 'M 10 0 L 20 0', 'open line end'
 assert.equal(del(`${OUTER} ${HOLE}`, [4]).d, `${OUTER} M 60 80 L 80 80 L 80 60`);
 
 // One segment → both of its anchors stay.
-assert.equal(del(OUTER, [], { edge: { idx1: 0, idx2: 1 } }).d, 'M 100 0 L 100 100 L 0 100 L 0 0');
-assert.equal(del(OUTER, [], { edge: { idx1: 3, idx2: 0 } }).d, 'M 0 0 L 100 0 L 100 100 L 0 100', 'closing line');
-assert.equal(del('M 0 0 L 10 0', [], { edge: { idx1: 0, idx2: 1 } }).d, '');
+assert.equal(del(OUTER, [], { edges: [{ idx1: 0, idx2: 1 }] }).d, 'M 100 0 L 100 100 L 0 100 L 0 0');
+assert.equal(del(OUTER, [], { edges: [{ idx1: 3, idx2: 0 }] }).d, 'M 0 0 L 100 0 L 100 100 L 0 100', 'closing line');
+assert.equal(del(OUTER, [], { edges: [{ idx1: 0, idx2: 1 }, { idx1: 2, idx2: 3 }] }).d, 'M 100 0 L 100 100 M 0 100 L 0 0', 'two lines');
+assert.equal(del('M 0 0 L 10 0', [], { edges: [{ idx1: 0, idx2: 1 }] }).d, '');
 
 // A curved closing segment (folded into M) survives, or goes when its anchor does.
 const DROP = 'M 0 0 L 10 0 L 10 10 C 8 12 2 12 0 0 Z';

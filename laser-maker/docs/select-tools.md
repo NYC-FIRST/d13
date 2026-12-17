@@ -16,20 +16,22 @@ These two tools mirror Adobe Illustrator's `V` and `A` tools with the same conce
 **Direct Select tool (A) — sub-object/anchor-level operations**
 - Click empty area: deselect all
 - Drag from empty area: anchor marquee. No click on the shape first: it picks the anchors of **every** unlocked, visible shape in the box, whatever was selected before (Illustrator). Shift adds. A box that only crosses lines selects those shapes so their points show. To leave artwork out of the box, lock it
-- Click object: select it and show its anchor points (hollow squares); does NOT deselect if clicking already-selected shape
+- First click on a shape, selected or not, picks what's under the cursor: a **line** (blue, its points stay hollow), or **every point** when it lands on the fill. Text and images have no points, so they are just selected
+- Press and drag in one go moves what was picked. All of a shape's points = a plain move (a rect stays a rect); some of them reshape it (rect, ellipse, polygon, star become a path). A click without a 3 px drag changes nothing and leaves no undo step
+- Pressing something already picked keeps the rest, so it all drags together; releasing without a drag leaves only that one
+- Shift+click adds a line, point or shape, or drops it if already picked
 - Groups don't stop A: a click selects the innermost shape under the cursor, even deep inside a group (`hitLeaf()`). Empty space inside a group's bbox is empty space
 - Alt+click = Group Selection: first click selects the shape, each repeat click climbs one group level (stops at the isolated group). A selected group shows the anchors of every shape inside it
 - Double-click a grouped shape: isolates its parent group with that shape selected. Not grouped, or already isolated → falls through to the segment double-click below
 - Click anchor square: select that anchor (highlights it); Shift+click = add to anchor selection
 - Drag selected anchor(s): move those anchors only (rect → free-form path conversion; line endpoints; path anchors)
-- Click or drag a segment of a selected shape: picks that line (blue, its points stay hollow); dragging moves both ends
 - Delete / Backspace, as in Illustrator (`_deletePickedAnchors()` in `select.js`, geometry in `anchor-delete.js`):
   - Anchors picked: they go with the lines touching them, and the line opens (never auto-closed). Picking every anchor of one loop removes just that loop, e.g. a hole in a united cut
-  - A line picked: only that line goes, both points stay
+  - Lines picked: only those lines go, their points stay
   - Nothing picked, or every anchor: the whole shape goes
   - Rect/ellipse/polygon/star become a path first. The shape stays selected, so a second Delete removes the rest
 - Double-click segment (path only): toggle straight ↔ bezier curve
-- Drag bezier handle (circle): move a control point for that curve
+- Drag bezier handle (circle): move a control point for that curve. Handles show for one picked point or picked lines, not for several points
 - Corner widgets appear only on the selected/hovered anchor of the shape — dragging ONE widget affects ONLY that vertex's corner radius
 - Per-vertex corner rounding stored in `cornerRadii` map (see below); select tool's uniform drag clears `cornerRadii`
 

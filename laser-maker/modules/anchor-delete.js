@@ -28,13 +28,13 @@ export function anchorMap(segs) {
   return { toSeg, closers };
 }
 
-// Remove anchors together with the segments touching them, or just one segment
-// (`edge` = { idx1, idx2 }, idx2 < idx1 for a closing segment; both anchors stay).
+// Remove anchors together with the segments touching them, plus single segments
+// (`edges` = [{ idx1, idx2 }], idx2 < idx1 for a closing segment; their anchors stay).
 // A loop that loses something opens; untouched loops are copied as they are.
 // Single leftover points are dropped — nothing for the laser to draw.
 // Returns { d, corners } with corner radii moved to the new anchor indices;
 // d is '' when nothing is left.
-export function deleteAnchors(segs, corners, anchors, edge = null) {
+export function deleteAnchors(segs, corners, anchors, edges = []) {
   const gone = new Set(anchors);
   const { toSeg, closers } = anchorMap(segs);
   const raw = explicitCurves(segs);
@@ -58,7 +58,7 @@ export function deleteAnchors(segs, corners, anchors, edge = null) {
     const links = [];
     for (let i = 0; i < (closed ? count : count - 1); i++) {
       const from = a + i, to = a + (i + 1) % count;
-      const cut = gone.has(from) || gone.has(to) || (edge && edge.idx1 === from && edge.idx2 === to);
+      const cut = gone.has(from) || gone.has(to) || edges.some(e => e.idx1 === from && e.idx2 === to);
       links.push(cut ? null : i < count - 1 ? raw[toSeg[to]] : closer != null ? raw[closer] : `L ${start.x} ${start.y}`);
     }
 

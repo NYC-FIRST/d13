@@ -18,6 +18,8 @@ const ROT_OFFSET   = 22;    // CSS px above bbox
 const ANCHOR_SIZE  = 7;
 const CW_R         = 4.5;   // corner-widget circle radius, CSS px
 const CW_HIT       = 10;    // corner-widget invisible grab radius, CSS px
+const DRAG_MIN     = 3;     // CSS px the pointer must travel before a click becomes a drag
+const LINE_HIT     = 4;     // CSS px from a filled shape's edge that still counts as its line
 const CW_MIN       = 16;    // corner-widget minimum inset from vertex, CSS px
 
 // =============== Marquee + hit testing ==============================
@@ -551,6 +553,21 @@ let _lastDirectHitTime = 0;    // shape-level double-click (isolate group)
 let _lastDirectHitId = null;
 
 tools.register('direct', {
+  // Drag everything picked. `wholeId` = a shape without points (text, image), moved as is.
+  _startDrag(raw, wholeId = null) {
+    this._mode = 'anchor';
+    this._moved = false;
+    this._rawStart = raw;
+    this._snapStart = artboard.snapPoint(raw);
+    this._origsByShape = new Map();
+    for (const id of wholeId ? [wholeId] : selectedAnchors.map(a => a.shapeId)) {
+      const sh = !this._origsByShape.has(id) && store.findShape(id);
+      if (sh) this._origsByShape.set(id, snapshotGeom(sh));
+    }
+    store.beginTransaction();
+    renderOverlay();
+  },
+
   onDown({ raw, event }) {
     // Bezier control point handle?
     const cpEl = event.target.closest?.('[data-cp]');
@@ -614,34 +631,15 @@ tools.register('direct', {
     if (handleEl) {
       const [shapeId, idxStr] = handleEl.dataset.anchor.split(':');
       const idx = parseInt(idxStr, 10);
-      const already = selectedAnchors.findIndex(a => a.shapeId === shapeId && a.idx === idx);
-
+      const pt = [{ shapeId, idx }];
       if (event.shiftKey) {
-        if (already >= 0) {
-          selectedAnchors = selectedAnchors.filter((_, i) => i !== already);
-          renderOverlay();
-          return;
-        }
-        selectedAnchors = [...selectedAnchors, { shapeId, idx }];
-      } else {
-        if (already < 0) selectedAnchors = [{ shapeId, idx }];
-        // already selected — keep all so multi-anchor drag works
-        pickedSegment = null; // the click was on a point, not the line
-      }
-
-      this._mode = 'anchor';
-      this._rawStart = raw;
-      this._snapStart = artboard.snapPoint(raw);
-      store.beginTransaction();
-
-      this._origsByShape = new Map();
-      for (const a of selectedAnchors) {
-        if (!this._origsByShape.has(a.shapeId)) {
-          const sh = store.findShape(a.shapeId);
-          if (sh) this._origsByShape.set(a.shapeId, snapshotGeom(sh));
-        }
-      }
-      renderOverlay();
+        if (_isPicked(pt)) { _unpick(pt); renderOverlay(); return; }
+        _addPicks(pt);
+      } else if (_isPicked(pt)) {
+        // Keep the rest so they drag together; a click without a drag leaves just this one.
+        this._onClickOnly = () => _pickOnly(shapeId, pt);
+      } else _pickOnly(shapeId, pt);
+      this._startDrag(raw);
       return;
     }
 
@@ -689,15 +687,15 @@ tools.register('direct', {
       }
     }
 
-    // Segment click on already-selected shape body
-    if (effectiveHit && store.get().selection[0] === effectiveHit) {
+    if (effectiveHit) {
+      // First click picks what's under the cursor, as in Illustrator: the line, or every
+      // point when it lands on the fill. No need to select the shape beforehand.
       const sh = store.findShape(effectiveHit);
-      const seg = sh ? findNearestSegment(sh, raw) : null;
+      const seg = _lineAt(sh, raw);
       if (seg) {
         // Custom double-click detection (event.detail unreliable — DOM rebuilds between clicks)
-        const now = Date.now();
         const prev = _lastDirectDownSeg;
-        const isDouble = sh.type === 'path'
+        const isDouble = sh.type === 'path' && !event.shiftKey
           && (now - _lastDirectDownTime) < 400
           && prev?.shapeId === effectiveHit
           && prev?.idx1 === seg.idx1
@@ -709,23 +707,22 @@ tools.register('direct', {
           _toggleSegmentCurve(effectiveHit, seg.idx1, seg.idx2);
           return;
         }
-        hoveredSegment = null;
-        _pickSegment(effectiveHit, seg.idx1, seg.idx2);
-        this._mode = 'anchor';
-        this._rawStart = raw;
-        this._snapStart = artboard.snapPoint(raw);
-        store.beginTransaction();
-        this._origsByShape = new Map();
-        const shNow = store.findShape(effectiveHit);
-        if (shNow) this._origsByShape.set(effectiveHit, snapshotGeom(shNow));
+      }
+      hoveredSegment = null;
+      const picks = seg ? _linePicks(effectiveHit, seg.idx1, seg.idx2)
+                        : anchorPoints(sh).map((_, idx) => ({ shapeId: effectiveHit, idx }));
+      const inSel = store.get().selection.some(id => isInsideIsolationGroup(effectiveHit, id));
+      const had = picks.length ? _isPicked(picks) : inSel;
+      if (event.shiftKey && had) {
+        _unpick(picks);
+        if (!selectedAnchors.some(a => a.shapeId === effectiveHit)) store.patch(st => st.selection = st.selection.filter(id => id !== effectiveHit), 'selection');
         renderOverlay();
         return;
       }
-    }
-
-    if (effectiveHit) {
-      if (store.get().selection[0] !== effectiveHit) selectedAnchors = [];
-      store.patch(st => st.selection = [effectiveHit], 'selection');
+      if (event.shiftKey) { if (!inSel) store.patch(st => st.selection.push(effectiveHit), 'selection'); _addPicks(picks); }
+      else if (had) this._onClickOnly = () => _pickOnly(effectiveHit, picks);
+      else _pickOnly(effectiveHit, picks);
+      this._startDrag(raw, picks.length ? null : effectiveHit);
     } else {
       // Anchor marquee over every shape, selected or not (Illustrator)
       this._mode = 'marquee';
@@ -818,6 +815,9 @@ tools.register('direct', {
     }
     if (this._mode === 'anchor') {
       const s = store.get();
+      // A shaky click isn't a drag (snapping would make it jump).
+      if (!this._moved && Math.hypot(raw.x - this._rawStart.x, raw.y - this._rawStart.y) < DRAG_MIN / s.viewport.zoom) return;
+      this._moved = true;
       let dx, dy;
       if (s.guides?.enabled) {
         const snapResult = computePointSnap(raw);
@@ -838,10 +838,12 @@ tools.register('direct', {
       }
 
       store.patch(() => {
-        for (const [shapeId, idxs] of byShape) {
+        for (const [shapeId, orig] of this._origsByShape) {
           const sh = store.findShape(shapeId);
-          const orig = this._origsByShape.get(shapeId);
-          if (!sh || !orig) continue;
+          if (!sh) continue;
+          const idxs = byShape.get(shapeId) ?? [];
+          // Every point picked (or a shape without any): a plain move, the type stays.
+          if (idxs.length === anchorPoints(orig).length) { translateShape(sh, orig, dx, dy); continue; }
           // For rotated shapes, convert the artboard-space delta to the shape's
           // local (pre-rotation) space before modifying path coordinates.
           let ldx = dx, ldy = dy;
@@ -875,7 +877,15 @@ tools.register('direct', {
 
   onUp({ event }) {
     if (this._mode === 'cp') store.endTransaction('cp-move');
-    if (this._mode === 'anchor') store.endTransaction('anchor-move');
+    if (this._mode === 'anchor') {
+      if (this._moved) store.endTransaction('anchor-move');
+      else {
+        store.cancelTransaction(); // a click leaves no undo step
+        this._onClickOnly?.();
+        renderOverlay();
+      }
+      this._onClickOnly = null;
+    }
     if (this._mode === 'corner-round') {
       store.endTransaction('corner-round');
       directCWActiveCorner = null;
@@ -905,7 +915,7 @@ tools.register('direct', {
     let newSeg = null;
     if (hit === selId) {
       const sh = store.findShape(selId);
-      const seg = sh ? findNearestSegment(sh, raw) : null;
+      const seg = sh ? _lineAt(sh, raw) : null;
       if (seg) newSeg = { shapeId: selId, idx1: seg.idx1, idx2: seg.idx2 };
     }
     // Corner hover — distance to the vertex→widget line, not just its ends: on a big
@@ -1195,14 +1205,42 @@ function polyPointsToPath(pts) {
 
 // =============== Overlay rendering ==============================
 const overlay = document.getElementById('overlay');
-let selectedAnchors = []; // [{shapeId, idx}] — direct select anchor state
-// The one line clicked with A (Delete removes just it). Counts only while `anchors` is
-// still the current selectedAnchors array, so any new anchor pick cancels it.
-let pickedSegment = null;  // {shapeId, idx1, idx2, anchors} | null
-const _segmentPick = () => pickedSegment?.anchors === selectedAnchors ? pickedSegment : null;
-function _pickSegment(shapeId, idx1, idx2) {
-  selectedAnchors = [{ shapeId, idx: idx1 }, { shapeId, idx: idx2 }];
-  pickedSegment = { shapeId, idx1, idx2, anchors: selectedAnchors };
+// Direct-select picks: [{ shapeId, idx, lines? }]. `lines` (['idx1:idx2', …]) marks an
+// anchor that's only in because a line it ends was picked: it moves with the line, is
+// drawn hollow, and Delete leaves it.
+let selectedAnchors = [];
+const _samePick = (a, b) => a.shapeId === b.shapeId && a.idx === b.idx;
+const _linePicks = (shapeId, idx1, idx2) => [idx1, idx2].map(idx => ({ shapeId, idx, lines: [`${idx1}:${idx2}`] }));
+const _pickedLines = shapeId => [...new Set(selectedAnchors.filter(a => a.shapeId === shapeId).flatMap(a => a.lines ?? []))]
+  .map(k => { const [idx1, idx2] = k.split(':').map(Number); return { shapeId, idx1, idx2 }; });
+// Points count as picked only in their own right; a line also when both its ends are.
+const _isPicked = picks => picks.every(p => selectedAnchors.some(a => _samePick(a, p)
+  && (!a.lines || p.lines?.every(k => a.lines.includes(k)))));
+function _addPicks(picks) {
+  const out = [...selectedAnchors];
+  for (const p of picks) {
+    const i = out.findIndex(a => _samePick(a, p));
+    if (i < 0) out.push(p);
+    else if (!p.lines) out[i] = p;
+    else if (out[i].lines) out[i] = { ...p, lines: [...new Set([...out[i].lines, ...p.lines])] };
+  }
+  selectedAnchors = out;
+}
+// Make `picks` the only ones. Other selected shapes drop out; a selected group around this one stays.
+function _pickOnly(shapeId, picks) {
+  store.patch(st => {
+    const { selection } = st;
+    if (selection.length !== 1 || !isInsideIsolationGroup(shapeId, selection[0])) st.selection = [shapeId];
+    selectedAnchors = picks;
+  }, 'selection');
+}
+function _unpick(picks) {
+  selectedAnchors = selectedAnchors.flatMap(a => {
+    const p = picks.find(q => _samePick(a, q));
+    if (!p) return [a];
+    const lines = p.lines && a.lines?.filter(k => !p.lines.includes(k));
+    return lines?.length ? [{ ...a, lines }] : [];
+  });
 }
 let hoveredSegment = null; // {shapeId, idx1, idx2} | null
 let selectCWActive = null;      // corner name being dragged in select tool
@@ -1441,11 +1479,11 @@ function drawAnchors(id) {
   const pts = anchorPoints(sh);
 
   // Hovered / picked segment highlight — draw before anchors so anchors render on top
-  const pick = _segmentPick()?.shapeId === id ? pickedSegment : null;
-  const lines = [pick && { ...pick, cls: 'seg-picked' }, hoveredSegment?.shapeId === id && { ...hoveredSegment, cls: 'seg-hover' }];
-  for (const hl of lines.filter(Boolean)) {
-    if (sh.type === 'path' && sh.attrs.d) {
-      const segD = _getHoverSegPath(sh, hl.idx1, hl.idx2, cx, cy, rot);
+  const lines = _pickedLines(id).map(l => ({ ...l, cls: 'seg-picked' }));
+  if (hoveredSegment?.shapeId === id) lines.push({ ...hoveredSegment, cls: 'seg-hover' });
+  for (const hl of lines) {
+    if ((sh.type === 'path' && sh.attrs.d) || sh.type === 'ellipse') {
+      const segD = _getHoverSegPath({ attrs: _asPath(sh) }, hl.idx1, hl.idx2, cx, cy, rot);
       if (segD) {
         const pathEl = svgNS('path');
         setAttrs(pathEl, { d: segD, class: hl.cls });
@@ -1519,7 +1557,7 @@ function drawAnchors(id) {
     // Rotate anchor to its visual (post-rotation) position
     const p = rot ? rotatePoint(pts[i].x, pts[i].y, cx, cy, rot) : pts[i];
     // A picked line keeps its points hollow, so it's clear Delete takes only the line.
-    const isSelected = !pick && selectedAnchors.some(a => a.shapeId === id && a.idx === i);
+    const isSelected = selectedAnchors.some(a => a.shapeId === id && a.idx === i && !a.lines);
     const isHovered = hoveredSegment?.shapeId === id && (hoveredSegment.idx1 === i || hoveredSegment.idx2 === i);
     const r = svgNS('rect');
     const cls = isSelected ? 'anchor selected' : isHovered ? 'anchor hovered' : 'anchor';
@@ -1530,7 +1568,10 @@ function drawAnchors(id) {
 
   // Bezier control point handles for selected path anchors
   if (sh.type === 'path' && sh.attrs.d) {
-    const selIdxs = selectedAnchors.filter(a => a.shapeId === id).map(a => a.idx);
+    // Handles for one picked point or picked lines. With several points picked they would
+    // bury the drawing, so they hide (Illustrator's default).
+    const many = selectedAnchors.filter(a => !a.lines).length > 1;
+    const selIdxs = selectedAnchors.filter(a => a.shapeId === id && !(many && !a.lines)).map(a => a.idx);
     if (selIdxs.length) {
       const cpHs = (ANCHOR_SIZE * 0.7) / z;
       const cpList = getPathCPs(sh.attrs.d, selIdxs);
@@ -1671,11 +1712,10 @@ function _endAnchorMarquee(pts, box, shift) {
     edge?.remove();
   }
   store.patch(st => {
-    const base = shift ? selectedAnchors.filter(a => !picked.some(b => b.shapeId === a.shapeId && b.idx === a.idx)) : [];
     // A selected group already covers the shapes inside it.
     const keep = shift ? st.selection : [];
     st.selection = [...keep, ...ids.filter(id => !keep.some(k => isInsideIsolationGroup(id, k)))];
-    selectedAnchors = [...base, ...picked];
+    if (shift) _addPicks(picked); else selectedAnchors = picked;
   }, 'selection');
 }
 
@@ -1704,6 +1744,8 @@ function applyAnchorsDelta(sh, orig, idxs, dx, dy) {
     case 'path': {
       if (orig.type === 'rect') {
         sh.attrs.d = _rebuildPath(_parseAllPathSegs(_sharpRectD(orig.attrs)), idxs, dx, dy);
+      } else if (orig.type === 'ellipse') {
+        sh.attrs.d = _rebuildPath(_parseAllPathSegs(_ellipseD(orig.attrs)), idxs, dx, dy);
       } else if (orig.type === 'polygon' || orig.type === 'star') {
         const pts = orig.type === 'polygon' ? polygonPoints(orig.attrs) : starPoints(orig.attrs);
         for (const idx of idxs) pts[idx] = { x: pts[idx].x + dx, y: pts[idx].y + dy };
@@ -1713,15 +1755,10 @@ function applyAnchorsDelta(sh, orig, idxs, dx, dy) {
       }
       break;
     }
-    case 'ellipse': {
-      // Drag cardinal points to resize rx/ry (bezier distortion not supported)
-      const o = orig.attrs;
-      if (idxs.includes(0)) sh.attrs.ry = Math.max(0.01, o.ry - dy); // top
-      if (idxs.includes(1)) sh.attrs.rx = Math.max(0.01, o.rx + dx); // right
-      if (idxs.includes(2)) sh.attrs.ry = Math.max(0.01, o.ry + dy); // bottom
-      if (idxs.includes(3)) sh.attrs.rx = Math.max(0.01, o.rx - dx); // left
+    case 'ellipse':
+      sh.type = 'path';
+      sh.attrs = { d: _rebuildPath(_parseAllPathSegs(_ellipseD(orig.attrs)), idxs, dx, dy) };
       break;
-    }
     case 'polygon':
     case 'star': {
       const pts = anchorPoints(orig);
@@ -1915,7 +1952,7 @@ function _toggleSegmentCurve(shapeId, idx1, idx2) {
       if (i === lastSi && closer == null) d += ' ' + curve;
     }
     store.commit(s => { const live = store.findShape(shapeId); if (live) live.attrs.d = d.trim(); }, 'toggle-curve');
-    _pickSegment(shapeId, idx1, idx2);
+    selectedAnchors = _linePicks(shapeId, idx1, idx2);
     renderOverlay();
     return;
   }
@@ -1944,7 +1981,7 @@ function _toggleSegmentCurve(shapeId, idx1, idx2) {
     d += ' ' + (i === si ? newRaw : allSegs[i].rawSegment);
   }
   store.commit(s => { const live = store.findShape(shapeId); if (live) live.attrs.d = d.trim(); }, 'toggle-curve');
-  _pickSegment(shapeId, idx1, idx2);
+  selectedAnchors = _linePicks(shapeId, idx1, idx2);
   renderOverlay();
 }
 
@@ -2113,9 +2150,16 @@ function distToSegment(p, a, b) {
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
-function findNearestSegment(sh, raw) {
-  if (sh.type === 'ellipse') return null;
-  if (sh.type === 'path' && sh.attrs.d) return _findNearestPathSegment(sh, raw);
+// The line a click picks. On a filled shape only its edge counts, so the rest of the
+// fill picks the whole shape.
+function _lineAt(sh, raw) {
+  if (!sh) return null;
+  return findNearestSegment(sh, raw, sh.fill && sh.fill !== 'none' ? LINE_HIT : 10);
+}
+
+function findNearestSegment(sh, raw, tol) {
+  if (sh.type === 'ellipse') return _findNearestPathSegment({ ...sh, attrs: _asPath(sh) }, raw, tol);
+  if (sh.type === 'path' && sh.attrs.d) return _findNearestPathSegment(sh, raw, tol);
 
   const pts = anchorPoints(sh);
   if (pts.length < 2) return null;
@@ -2134,7 +2178,7 @@ function findNearestSegment(sh, raw) {
   for (let i = 0; i < n - 1; i++) pairs.push([i, i + 1]);
   if (closed) pairs.push([n - 1, 0]);
 
-  const threshold = 10 / store.get().viewport.zoom;
+  const threshold = tol / store.get().viewport.zoom;
   let minDist = Infinity, bestI = -1, bestJ = -1;
   for (const [i, j] of pairs) {
     const d = distToSegment(raw, visPts[i], visPts[j]);
@@ -2144,7 +2188,7 @@ function findNearestSegment(sh, raw) {
   return bestI >= 0 ? { idx1: bestI, idx2: bestJ } : null;
 }
 
-function _findNearestPathSegment(sh, raw) {
+function _findNearestPathSegment(sh, raw, tol) {
   const d = sh.attrs.d;
   const allSegs = _parseAllPathSegs(d);
   const rot = sh.rotation || 0;
@@ -2179,7 +2223,7 @@ function _findNearestPathSegment(sh, raw) {
   };
   const isM = ai => allSegs[toSeg[ai]].cmd.toUpperCase() === 'M';
 
-  const threshold = 10 / store.get().viewport.zoom;
+  const threshold = tol / store.get().viewport.zoom;
   let minDist = Infinity, bestI = -1, bestJ = -1;
 
   for (let ai = 1; ai < n; ai++) {
@@ -2521,13 +2565,12 @@ store.subscribe((s, reason) => {
   // (e.g. polygon sides reduced) — stale ones get dragged invisibly or crash.
   if (selectedAnchors.length) {
     const counts = new Map();
-    const live = selectedAnchors.filter(a => {
+    selectedAnchors = selectedAnchors.filter(a => {
       // A selected group shows its children's anchors, so a pick inside it counts too.
       if (!s.selection.some(id => isInsideIsolationGroup(a.shapeId, id))) return false;
       if (!counts.has(a.shapeId)) { const sh = store.findShape(a.shapeId); counts.set(a.shapeId, sh ? anchorPoints(sh).length : 0); }
       return a.idx < counts.get(a.shapeId);
     });
-    if (live.length !== selectedAnchors.length) selectedAnchors = live; // same array = picked line survives
   }
   // Cache text/path bbox after render — needed for resize calc (recurse through groups)
   for (const sh of store.allShapes()) {
@@ -2540,19 +2583,17 @@ store.subscribe((s, reason) => {
 });
 
 // Delete with anchors picked (A tool), like Illustrator: the anchors and the lines
-// touching them go, or only the picked line. Shapes with nothing left are removed.
+// touching them go, and picked lines go alone. Shapes with nothing left are removed.
 function _deletePickedAnchors() {
-  const edge = _segmentPick();
-  const byShape = new Map();
-  for (const a of selectedAnchors) byShape.set(a.shapeId, [...(byShape.get(a.shapeId) || []), a.idx]);
   store.commit(st => {
     const empty = new Set();
-    for (const [id, idxs] of byShape) {
+    for (const id of new Set(selectedAnchors.map(a => a.shapeId))) {
       const sh = store.findShape(id);
       if (!sh) continue;
       const p = _asPath(sh);
       if (!p) continue;
-      const left = deleteAnchors(_parseAllPathSegs(p.d), p.corners, edge ? [] : idxs, edge);
+      const idxs = selectedAnchors.filter(a => a.shapeId === id && !a.lines).map(a => a.idx);
+      const left = deleteAnchors(_parseAllPathSegs(p.d), p.corners, idxs, _pickedLines(id));
       if (left.d) _writePath(sh, left); else empty.add(id);
     }
     st.shapes = st.shapes.filter(sh => !empty.has(sh.id));
