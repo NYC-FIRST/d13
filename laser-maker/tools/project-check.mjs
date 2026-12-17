@@ -22,4 +22,9 @@ assert.deepEqual(unpackProject(file.replace(/\n/g, '\r\n')), { v: 1, ...project 
 assert.equal(unpackProject(file.replace('<image', '<image x="9"')), null, 'drawing edited elsewhere');
 assert.equal(unpackProject(svg), null, 'old export');
 assert.equal(unpackProject(file.replace('"shapes"', '"shapes')), null, 'damaged');
+
+const text = content => ({ type: 'text', attrs: { content } });
+const group = (...children) => ({ type: 'group', children });
+const messy = { shapes: [text(''), text(' \n'), text('Hi'), group(text('')), group(text(''), text('Yo')), { type: 'text', attrs: {} }] };
+assert.deepEqual(unpackProject(packProject(svg, messy)).shapes, [text('Hi'), group(text('Yo'))], 'empty text is dropped on open');
 console.log('project-file: ok');

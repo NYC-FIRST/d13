@@ -4,6 +4,7 @@
 import { store } from './state.js';
 import { deepClone } from './utils.js';
 import { showToast } from './toast.js';
+import { dropEmptyText } from './project-file.js';
 
 const KEY = 'laser-maker-canvas';
 
@@ -14,7 +15,7 @@ const KEY = 'laser-maker-canvas';
     if (!raw) return;
     const saved = JSON.parse(raw);
     store.patch(s => {
-      if (saved.shapes)   s.shapes   = saved.shapes;
+      if (saved.shapes)   s.shapes   = dropEmptyText(saved.shapes);
       if (saved.artboard) s.artboard = saved.artboard;
     }, 'cache-restore');
     if (saved.name)    document.getElementById('header-name').value    = saved.name;

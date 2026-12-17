@@ -23,6 +23,19 @@ function hash(str) {
 // Pixels already in the drawing are stored in the project as "@<n>", not twice.
 const drawnImages = svg => [...svg.matchAll(/ href="(data:[^"]+)"/g)].map(m => m[1]);
 
+export const isEmptyText = sh => sh?.type === 'text' && !(sh.attrs.content || '').trim();
+
+// Saved work from before empty text boxes deleted themselves can be full of them.
+// Run on every load. A group holding nothing else goes too.
+export function dropEmptyText(shapes) {
+  return shapes.filter(sh => {
+    if (isEmptyText(sh)) return false;
+    if (!sh.children?.length) return true;
+    sh.children = dropEmptyText(sh.children);
+    return sh.children.length > 0;
+  });
+}
+
 export function packProject(svg, project) {
   const drawing = norm(svg);
   const index = new Map(drawnImages(drawing).map((url, i) => [url, i]));
@@ -42,6 +55,8 @@ export function unpackProject(text) {
     const images = drawnImages(drawing);
     const p = JSON.parse(m[2], (k, v) =>
       IMAGE_KEYS.has(k) && /^@\d+$/.test(v) ? images[+v.slice(1)] : v);
-    return p.v === 1 && Array.isArray(p.shapes) && p.shapes.length ? p : null;
+    if (p.v !== 1 || !Array.isArray(p.shapes) || !p.shapes.length) return null;
+    p.shapes = dropEmptyText(p.shapes);
+    return p;
   } catch { return null; }
 }
