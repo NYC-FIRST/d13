@@ -174,12 +174,9 @@
       <div class="panel">
         <header class="panel-h"><span>Transform</span></header>
         <div class="grid-2" id="transform-grid">
-          <div class="wh-lock-row">
+          <div class="xywh-grid">
             <div class="numeric"><label>X</label><input type="number" id="t-x" step="0.01" /><span class="suffix">in</span></div>
             <div class="numeric"><label>Y</label><input type="number" id="t-y" step="0.01" /><span class="suffix">in</span></div>
-            <span class="lock-spacer" aria-hidden="true"></span>
-          </div>
-          <div class="wh-lock-row">
             <div class="numeric"><label>W</label><input type="number" id="t-w" step="0.01" min="0" /><span class="suffix">in</span></div>
             <div class="numeric"><label>H</label><input type="number" id="t-h" step="0.01" min="0" /><span class="suffix">in</span></div>
             <button class="aspect-lock" id="t-lock" type="button" aria-pressed="false" title="Lock aspect ratio" aria-label="Constrain width and height proportions">

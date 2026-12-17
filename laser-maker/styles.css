@@ -782,12 +782,15 @@ input { font-family: inherit; }
 /* Transform fields: slimmer to match the compact lock toggle */
 #transform-grid .numeric { padding: 0 6px; height: 26px; }
 
-/* Aspect-ratio lock: W/H row + borderless padlock toggle */
-.wh-lock-row { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; }
-.wh-lock-row .numeric { flex: 1; }
-.lock-spacer { flex: 0 0 auto; width: 18px; } /* mirrors .aspect-lock so X/Y match W/H */
+/* Illustrator's order: X/Y in the left column, W/H in the right, padlock centered
+   beside W/H. Column flow keeps the Tab order X, Y, W, H. */
+.xywh-grid {
+  grid-column: 1 / -1; display: grid; align-items: center; gap: 6px 4px;
+  grid-template: auto auto / minmax(0, 1fr) minmax(0, 1fr) 18px;
+  grid-auto-flow: column;
+}
 .aspect-lock {
-  flex: 0 0 auto; width: 18px; height: 26px; padding: 0;
+  grid-row: 1 / -1; width: 18px; height: 26px; padding: 0;
   display: flex; align-items: center; justify-content: center;
   border: 0; background: none; color: var(--ink-3); cursor: pointer;
   transition: color .12s;
