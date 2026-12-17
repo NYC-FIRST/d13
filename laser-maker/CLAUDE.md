@@ -279,7 +279,7 @@ Fixed order in `laser-maker.html`:
 2. **Process** — always visible
 3. **Shape/tool-specific panels** (conditional, `display:none` by default) — e.g. Text, Star, Expand SVG
 4. **Pathfinder** — collapsed
-5. **Offset Path** — collapsed
+5. **Path** (Offset Path) — open by default
 6. **Layers** — fixed to bottom
 
 Rule: any new shape- or tool-specific inspector panel belongs in slot 3, after Process, never above Transform. Panels show/hide via `syncFromState()` in `properties.js`.

@@ -48,13 +48,17 @@ import './modules/context-dock.js';   // last: docks panels after every other sy
     if (actions) actions.appendChild(btn);
     else header.appendChild(btn);
 
+    // Opening a panel scrolls just far enough to show all of it.
+    const toggle = () => {
+      if (!panel.classList.toggle('collapsed')) panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    };
     header.addEventListener('click', e => {
       if (e.target.closest('.panel-toggle') || e.target.closest('.panel-h-actions')) return;
-      panel.classList.toggle('collapsed');
+      toggle();
     });
     btn.addEventListener('click', e => {
       e.stopPropagation();
-      panel.classList.toggle('collapsed');
+      toggle();
     });
 
     if (!isFixed) {
