@@ -21,7 +21,12 @@ These two tools mirror Adobe Illustrator's `V` and `A` tools with the same conce
 - Double-click a grouped shape: isolates its parent group with that shape selected. Not grouped, or already isolated → falls through to the segment double-click below
 - Click anchor square: select that anchor (highlights it); Shift+click = add to anchor selection
 - Drag selected anchor(s): move those anchors only (rect → free-form path conversion; line endpoints; path anchors)
-- Drag segment: selects both endpoint anchors, moves the segment
+- Click or drag a segment of a selected shape: picks that line (blue, its points stay hollow); dragging moves both ends
+- Delete / Backspace, as in Illustrator (`_deletePickedAnchors()` in `select.js`, geometry in `anchor-delete.js`):
+  - Anchors picked: they go with the lines touching them, and the line opens (never auto-closed). Picking every anchor of one loop removes just that loop, e.g. a hole in a united cut
+  - A line picked: only that line goes, both points stay
+  - Nothing picked, or every anchor: the whole shape goes
+  - Rect/ellipse/polygon/star become a path first. The shape stays selected, so a second Delete removes the rest
 - Double-click segment (path only): toggle straight ↔ bezier curve
 - Drag bezier handle (circle): move a control point for that curve
 - Corner widgets appear only on the selected/hovered anchor of the shape — dragging ONE widget affects ONLY that vertex's corner radius

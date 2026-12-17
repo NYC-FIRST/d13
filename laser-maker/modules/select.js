@@ -10,6 +10,7 @@ import { enterTextEdit } from './type.js';
 import { enterIsolation, exitIsolation } from './group.js';
 import { applyMatrixToD } from './expand-svg.js';
 import { outlineItem } from './pathops.js';
+import { anchorMap as _anchorMap, deleteAnchors } from './anchor-delete.js';
 
 const HANDLE_SIZE  = 8;     // CSS px
 const ROT_OFFSET   = 22;    // CSS px above bbox
@@ -624,6 +625,7 @@ tools.register('direct', {
       } else {
         if (already < 0) selectedAnchors = [{ shapeId, idx }];
         // already selected — keep all so multi-anchor drag works
+        pickedSegment = null; // the click was on a point, not the line
       }
 
       this._mode = 'anchor';
@@ -707,10 +709,7 @@ tools.register('direct', {
           return;
         }
         hoveredSegment = null;
-        selectedAnchors = [
-          { shapeId: effectiveHit, idx: seg.idx1 },
-          { shapeId: effectiveHit, idx: seg.idx2 },
-        ];
+        _pickSegment(effectiveHit, seg.idx1, seg.idx2);
         this._mode = 'anchor';
         this._rawStart = raw;
         this._snapStart = artboard.snapPoint(raw);
@@ -1208,6 +1207,14 @@ function polyPointsToPath(pts) {
 // =============== Overlay rendering ==============================
 const overlay = document.getElementById('overlay');
 let selectedAnchors = []; // [{shapeId, idx}] — direct select anchor state
+// The one line clicked with A (Delete removes just it). Counts only while `anchors` is
+// still the current selectedAnchors array, so any new anchor pick cancels it.
+let pickedSegment = null;  // {shapeId, idx1, idx2, anchors} | null
+const _segmentPick = () => pickedSegment?.anchors === selectedAnchors ? pickedSegment : null;
+function _pickSegment(shapeId, idx1, idx2) {
+  selectedAnchors = [{ shapeId, idx: idx1 }, { shapeId, idx: idx2 }];
+  pickedSegment = { shapeId, idx1, idx2, anchors: selectedAnchors };
+}
 let hoveredSegment = null; // {shapeId, idx1, idx2} | null
 let selectCWActive = null;      // corner name being dragged in select tool
 let directCWActiveCorner = null; // corner name being dragged in direct select tool
@@ -1443,23 +1450,25 @@ function drawAnchors(id) {
   const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
   const pts = anchorPoints(sh);
 
-  // Hovered segment highlight — draw before anchors so anchors render on top
-  if (hoveredSegment && hoveredSegment.shapeId === id) {
+  // Hovered / picked segment highlight — draw before anchors so anchors render on top
+  const pick = _segmentPick()?.shapeId === id ? pickedSegment : null;
+  const lines = [pick && { ...pick, cls: 'seg-picked' }, hoveredSegment?.shapeId === id && { ...hoveredSegment, cls: 'seg-hover' }];
+  for (const hl of lines.filter(Boolean)) {
     if (sh.type === 'path' && sh.attrs.d) {
-      const segD = _getHoverSegPath(sh, hoveredSegment.idx1, hoveredSegment.idx2, cx, cy, rot);
+      const segD = _getHoverSegPath(sh, hl.idx1, hl.idx2, cx, cy, rot);
       if (segD) {
         const pathEl = svgNS('path');
-        setAttrs(pathEl, { d: segD, class: 'seg-hover' });
+        setAttrs(pathEl, { d: segD, class: hl.cls });
         overlay.appendChild(pathEl);
       }
     } else {
-      const p1 = pts[hoveredSegment.idx1];
-      const p2 = pts[hoveredSegment.idx2] || pts[0];
+      const p1 = pts[hl.idx1];
+      const p2 = pts[hl.idx2] || pts[0];
       if (p1 && p2) {
         const vp1 = rot ? rotatePoint(p1.x, p1.y, cx, cy, rot) : p1;
         const vp2 = rot ? rotatePoint(p2.x, p2.y, cx, cy, rot) : p2;
         const line = svgNS('line');
-        setAttrs(line, { x1: vp1.x, y1: vp1.y, x2: vp2.x, y2: vp2.y, class: 'seg-hover' });
+        setAttrs(line, { x1: vp1.x, y1: vp1.y, x2: vp2.x, y2: vp2.y, class: hl.cls });
         overlay.appendChild(line);
       }
     }
@@ -1518,7 +1527,8 @@ function drawAnchors(id) {
   for (let i = 0; i < pts.length; i++) {
     // Rotate anchor to its visual (post-rotation) position
     const p = rot ? rotatePoint(pts[i].x, pts[i].y, cx, cy, rot) : pts[i];
-    const isSelected = selectedAnchors.some(a => a.shapeId === id && a.idx === i);
+    // A picked line keeps its points hollow, so it's clear Delete takes only the line.
+    const isSelected = !pick && selectedAnchors.some(a => a.shapeId === id && a.idx === i);
     const isHovered = hoveredSegment?.shapeId === id && (hoveredSegment.idx1 === i || hoveredSegment.idx2 === i);
     const r = svgNS('rect');
     const cls = isSelected ? 'anchor selected' : isHovered ? 'anchor hovered' : 'anchor';
@@ -1658,28 +1668,6 @@ function parsePathPoints(d) {
   return _anchorMap(allSegs).toSeg.map(i => ({ ...allSegs[i], _segIdx: i }));
 }
 
-// Anchor index → segment index (toSeg). A segment that lands back on its subpath's
-// M right before Z is that subpath's closing segment, not a new anchor — the pen
-// tool and curve toggle write these. It's folded into the M anchor (closers: M's
-// anchor idx → closing seg idx), matching utils' _parseMixedSubpaths so corner
-// indices agree.
-function _anchorMap(segs) {
-  const toSeg = [], closers = new Map();
-  let mSeg = -1, mAnchor = -1;
-  for (let i = 0; i < segs.length; i++) {
-    const s = segs[i];
-    if (s.isZ) continue;
-    if (s.cmd.toUpperCase() === 'M') { mSeg = i; mAnchor = toSeg.length; }
-    else if (segs[i + 1]?.isZ && mSeg >= 0 && toSeg.length - mAnchor >= 2
-             && Math.hypot(s.x - segs[mSeg].x, s.y - segs[mSeg].y) < 0.01) {
-      closers.set(mAnchor, i);
-      continue;
-    }
-    toSeg.push(i);
-  }
-  return { toSeg, closers };
-}
-
 // Parse ALL segments including Z. Used internally for curve-preserving reconstruction.
 // d is normalized to absolute commands first: relative output (paper.js boolean ops,
 // imports) chains each segment to the previous point, so editing one endpoint would
@@ -1809,7 +1797,7 @@ function _toggleSegmentCurve(shapeId, idx1, idx2) {
       if (i === lastSi && closer == null) d += ' ' + curve;
     }
     store.commit(s => { const live = store.findShape(shapeId); if (live) live.attrs.d = d.trim(); }, 'toggle-curve');
-    selectedAnchors = [{ shapeId, idx: idx1 }, { shapeId, idx: idx2 }];
+    _pickSegment(shapeId, idx1, idx2);
     renderOverlay();
     return;
   }
@@ -1838,7 +1826,7 @@ function _toggleSegmentCurve(shapeId, idx1, idx2) {
     d += ' ' + (i === si ? newRaw : allSegs[i].rawSegment);
   }
   store.commit(s => { const live = store.findShape(shapeId); if (live) live.attrs.d = d.trim(); }, 'toggle-curve');
-  selectedAnchors = [{ shapeId, idx: idx1 }, { shapeId, idx: idx2 }];
+  _pickSegment(shapeId, idx1, idx2);
   renderOverlay();
 }
 
@@ -2415,11 +2403,13 @@ store.subscribe((s, reason) => {
   // (e.g. polygon sides reduced) — stale ones get dragged invisibly or crash.
   if (selectedAnchors.length) {
     const counts = new Map();
-    selectedAnchors = selectedAnchors.filter(a => {
-      if (!s.selection.includes(a.shapeId)) return false;
+    const live = selectedAnchors.filter(a => {
+      // A selected group shows its children's anchors, so a pick inside it counts too.
+      if (!s.selection.some(id => isInsideIsolationGroup(a.shapeId, id))) return false;
       if (!counts.has(a.shapeId)) { const sh = store.findShape(a.shapeId); counts.set(a.shapeId, sh ? anchorPoints(sh).length : 0); }
       return a.idx < counts.get(a.shapeId);
     });
+    if (live.length !== selectedAnchors.length) selectedAnchors = live; // same array = picked line survives
   }
   // Cache text/path bbox after render — needed for resize calc (recurse through groups)
   for (const sh of store.allShapes()) {
@@ -2431,6 +2421,46 @@ store.subscribe((s, reason) => {
   updateStatusSel();
 });
 
+// Delete with anchors picked (A tool), like Illustrator: the anchors and the lines
+// touching them go, or only the picked line. Shapes with nothing left are removed.
+function _deletePickedAnchors() {
+  const edge = _segmentPick();
+  const byShape = new Map();
+  for (const a of selectedAnchors) byShape.set(a.shapeId, [...(byShape.get(a.shapeId) || []), a.idx]);
+  store.commit(st => {
+    const empty = new Set();
+    for (const [id, idxs] of byShape) {
+      const sh = store.findShape(id);
+      if (!sh) continue;
+      const orig = snapshotGeom(sh);
+      if (sh.type === 'ellipse') { sh.type = 'path'; sh.attrs = { d: _ellipseD(orig.attrs) }; }
+      else if (sh.type !== 'path' && sh.type !== 'line') applyAnchorsDelta(sh, orig, [0], 0, 0); // → path
+      const left = sh.type === 'path'
+        ? deleteAnchors(_parseAllPathSegs(sh.attrs.d), sh.attrs.corners, edge ? [] : idxs, edge)
+        : { d: '' }; // a line has nothing left without one of its ends
+      if (!left.d) { empty.add(id); continue; }
+      sh.attrs.d = left.d;
+      if (left.corners) sh.attrs.corners = left.corners; else delete sh.attrs.corners;
+      _keepRotPivot(sh, orig);
+    }
+    st.shapes = st.shapes.filter(sh => !empty.has(sh.id));
+    removeIdsFromGroups(st.shapes, empty);
+    st.selection = st.selection.filter(id => !empty.has(id));
+    selectedAnchors = [];
+    directFocusedCorner = null;
+    hoveredSegment = null;
+  }, 'delete');
+}
+
+// Same anchor order as anchorPoints(): top, right, bottom, left.
+function _ellipseD({ cx, cy, rx, ry }) {
+  const kx = rx * 0.5522847498, ky = ry * 0.5522847498;
+  return `M ${cx} ${cy - ry} C ${cx + kx} ${cy - ry} ${cx + rx} ${cy - ky} ${cx + rx} ${cy}`
+    + ` C ${cx + rx} ${cy + ky} ${cx + kx} ${cy + ry} ${cx} ${cy + ry}`
+    + ` C ${cx - kx} ${cy + ry} ${cx - rx} ${cy + ky} ${cx - rx} ${cy}`
+    + ` C ${cx - rx} ${cy - ky} ${cx - kx} ${cy - ry} ${cx} ${cy - ry} Z`;
+}
+
 // keyboard delete
 window.addEventListener('keydown', e => {
   const editingText = ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
@@ -2438,6 +2468,7 @@ window.addEventListener('keydown', e => {
     const s = store.get();
     if (!s.selection.length) return;
     e.preventDefault();
+    if (s.activeTool === 'direct' && selectedAnchors.length) { _deletePickedAnchors(); return; }
     store.commit(st => {
       const ids = new Set(st.selection);
       // Remove from top-level shapes
