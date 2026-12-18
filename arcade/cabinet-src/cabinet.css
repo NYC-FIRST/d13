@@ -15,7 +15,8 @@
 /* the laptop screen: the live arcade, filling its foreignObject */
 .screen iframe { display: block; width: 100%; height: 100%; border: 0; background: #0a0a0a; }
 .screen.float { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; } /* own layer: a 2D skew alone would repaint the whole arcade page with the page */
-.screen.float.hold { visibility: hidden; } /* WebKit's stand-in for the foreignObject (live.js) */
+.screen.float.hold { visibility: hidden; }
+.screen.float { -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; } /* WebKit's stand-in for the foreignObject (live.js) */
 .ab-stage[data-focus]:not(:has(.it[data-g="laptop"][data-on])) .screen.float { opacity: 0.16; }
 
 /* the side: buttons, then the info box, lined up with the cabinet's right edge (live.js sets --box-top/--box-bottom), then the hint */

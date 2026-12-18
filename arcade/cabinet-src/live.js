@@ -119,8 +119,30 @@ function floatScreen() {
   if (!float) return;
   const m = fo.getScreenCTM(), r = stage.getBoundingClientRect();
   if (m) float.style.transform = `matrix(${m.a},${m.b},${m.c},${m.d},${m.e - r.left},${m.f - r.top})`;
-  // floated, no part can pass in front of it: while parts move it steps aside for the drawn LCD, which layers right
-  float.classList.toggle("hold", IDS.some((id) => piece[id].x !== piece[id].target || piece[id].pending));
+  // floated, no part can pass in front of it: while parts move it steps aside for the drawn LCD, which layers right,
+  // and at rest it is masked by the parts drawn after the laptop (maskScreen)
+  const moving = IDS.some((id) => piece[id].x !== piece[id].target || piece[id].pending);
+  float.classList.toggle("hold", moving);
+  const pose = `${apart}${order}`;
+  if (m && !moving && pose !== maskedPose) {
+    maskedPose = pose;
+    maskScreen(m);
+  }
+}
+let maskedPose = "";
+// a mask in the screen's own units: white screen, black wherever a later part paints. Zoom leaves it valid
+function maskScreen(m) {
+  const inv = m.inverse(), box = float.getBoundingClientRect();
+  const w = fo.width.baseVal.value, h = fo.height.baseVal.value, line = 1 / Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)); // ~1 page px, the drawn outline
+  let ink = "";
+  for (let el = fo.closest(".it").nextElementSibling; el; el = el.nextElementSibling) {
+    const r = el.getBoundingClientRect();
+    if (r.right < box.left || r.left > box.right || r.bottom < box.top || r.top > box.bottom) continue;
+    const t = inv.multiply(el.getScreenCTM());
+    ink += `<g transform="matrix(${t.a} ${t.b} ${t.c} ${t.d} ${t.e} ${t.f})">${el.innerHTML}</g>`;
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><style>g *{fill:#000!important;stroke:#000!important;stroke-width:${line.toFixed(2)}px!important;vector-effect:none!important}.iso-line{fill:none!important}</style><mask id="m"><rect width="${w}" height="${h}" fill="#fff"/><g>${ink}</g></mask><rect width="${w}" height="${h}" fill="#fff" mask="url(#m)"/></svg>`;
+  float.style.webkitMaskImage = float.style.maskImage = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }
 
 function idleText() {
