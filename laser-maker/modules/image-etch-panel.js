@@ -99,7 +99,10 @@ function autoTune() {
 // Convert the processed (baked) etch pixels into filled vector paths and replace
 // the source image in place. Output paths are Etch (black fill) — the student
 // can switch them to any process afterward via the Process panel.
-const TRACE_MAX = 1000;   // cap longest traced side for performance
+// Paths slider (0–100) → longest traced side. Small images are upscaled
+// smoothly (up to TRACE_UPSCALE×) so curves come out smooth, not stair-stepped.
+// 3000 px traces in ~0.5 s. Calibration knobs.
+const TRACE_MIN_PX = 500, TRACE_MAX_PX = 3000, TRACE_UPSCALE = 4;
 
 
 // Convert to Vector, IMAGE engine — approximate pixel trace (imagetracerjs).
@@ -108,26 +111,29 @@ const TRACE_MAX = 1000;   // cap longest traced side for performance
 // replaces `sh` (a bare path, or a group of region paths), or null when nothing
 // dark was found. Throws if the tracer is missing or the image won't load.
 // Dispatched by convert-to-vector.js; see there for the text engine.
-export async function traceImage(sh, { ignoreWhite = true } = {}) {
+export async function traceImage(sh, { ignoreWhite = true, paths = 75 } = {}) {
   if (typeof ImageTracer === 'undefined') throw new Error('Tracer not loaded');
   const src = sh.attrs.etchHref || sh.attrs.href;
   if (!src) return null;
   const img = await loadImage(src);
-  // Draw the processed image to a (possibly downscaled) canvas → ImageData.
-  let tw = img.naturalWidth || 1, th = img.naturalHeight || 1;
-  if (Math.max(tw, th) > TRACE_MAX) {
-    const k = TRACE_MAX / Math.max(tw, th);
-    tw = Math.max(1, Math.round(tw * k));
-    th = Math.max(1, Math.round(th * k));
-  }
+  // Draw the processed image to a resized canvas → ImageData.
+  const t = Math.max(0, Math.min(1, paths / 100));
+  const nw = img.naturalWidth || 1, nh = img.naturalHeight || 1;
+  const k = Math.min((TRACE_MIN_PX + t * (TRACE_MAX_PX - TRACE_MIN_PX)) / Math.max(nw, nh), TRACE_UPSCALE);
+  const tw = Math.max(1, Math.round(nw * k)), th = Math.max(1, Math.round(nh * k));
   const cv = document.createElement('canvas');
   cv.width = tw; cv.height = th;
   const ctx = cv.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
   // Flatten transparency onto white — else transparent pixels read as
   // RGB(0,0,0) and the tracer paints the whole background solid black.
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, tw, th);
+  // Upscaling leaves bumps along the edges (bilinear); a blur of about half the
+  // scale factor rounds them off so the fit lands on smooth curves.
+  if (k > 1) ctx.filter = `blur(${(k / 2).toFixed(2)}px)`;
   ctx.drawImage(img, 0, 0, tw, th);
+  ctx.filter = 'none';
   const imgData = ctx.getImageData(0, 0, tw, th);
 
   // Trace runs on the baked etch image, which is opaque (and may be
@@ -153,7 +159,10 @@ export async function traceImage(sh, { ignoreWhite = true } = {}) {
   // Two-color (black/white) trace — matches the binarized etch look.
   const opts = {
     pal: [{ r: 0, g: 0, b: 0, a: 255 }, { r: 255, g: 255, b: 255, a: 255 }],
-    ltres: 1, qtres: 1, pathomit: 8, rightangleenhance: true,
+    // Fit error (traced px): 2 at Low → 1 at High. Noise cut scales with size,
+    // so specks drop at the same real size at any setting.
+    ltres: 2 - t, qtres: 2 - t, pathomit: Math.round(8 * Math.max(tw, th) / 1000),
+    rightangleenhance: true,
     strokewidth: 0, linefilter: false, scale: 1, roundcoords: 2,
     viewbox: false, desc: false, blurradius: 0,
   };

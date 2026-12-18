@@ -66,7 +66,7 @@ export async function convertToVector() {
     for (const [i, img] of images.entries()) {
       toast(images.length > 1 ? `Tracing image ${i + 1} of ${images.length}…` : 'Tracing…');
       try {
-        const rep = await traceImage(img, { ignoreWhite });
+        const rep = await traceImage(img, { ignoreWhite, paths: tracePaths });
         if (rep) { swaps.push({ oldId: img.id, rep }); traced++; }
       } catch (err) {
         console.error('Convert to vector (image) failed:', err);
@@ -109,4 +109,18 @@ ignoreBtn.addEventListener('click', () => {
   ignoreWhite = !ignoreWhite;
   localStorage.setItem(IGNORE_WHITE_KEY, ignoreWhite ? 'on' : 'off');
   showIgnore();
+});
+
+// Paths (Process panel) — Illustrator's Image Trace fidelity slider, 0–100.
+// Default 75 (medium-high). Remembered across reloads like Ignore White.
+const PATHS_KEY = 'lm-trace-paths';
+const pathsInput = document.getElementById('ie-trace-paths');
+let tracePaths = +(localStorage.getItem(PATHS_KEY) ?? 75);
+pathsInput.value = tracePaths;
+const showPaths = () => { pathsInput.nextElementSibling.textContent = `${pathsInput.value} %`; };
+showPaths();
+pathsInput.addEventListener('input', showPaths);
+pathsInput.addEventListener('change', () => {
+  tracePaths = +pathsInput.value;
+  localStorage.setItem(PATHS_KEY, tracePaths);
 });

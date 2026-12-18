@@ -226,6 +226,16 @@
               Convert to Vector
             </button>
           </div>
+          <!-- Illustrator's Image Trace "Paths" (fidelity) slider. Higher = traced at higher resolution with a tighter fit. -->
+          <div class="prop-row" title="Low: fewer, smoother paths. High: follows the picture more closely">
+            <label class="prop-label">Paths</label>
+            <div class="slider-ctrl">
+              <button class="stepper-btn" data-delta="-1">−</button>
+              <input type="range" id="ie-trace-paths" min="0" max="100" step="5" value="75" data-unit="%" />
+              <span class="slider-val">75 %</span>
+              <button class="stepper-btn" data-delta="1">+</button>
+            </div>
+          </div>
           <!-- Illustrator's Image Trace "Ignore White". On (our default): white areas are dropped. Off: they become white Free shapes. -->
           <div class="prop-row" title="On: skip white areas. Off: trace them too, as white shapes (Illustrator's default)">
             <label class="prop-label">Ignore White</label>
