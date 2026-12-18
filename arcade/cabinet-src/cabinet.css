@@ -110,11 +110,14 @@ kbd { display: inline-flex; align-items: center; justify-content: center; }
 
 /* phones and tall windows: drawing on top, then the buttons and info, page scrolls */
 @media (max-width: 860px), (max-aspect-ratio: 1/1) {
+  body { height: auto; overflow: visible; } /* style.css locks the arcade to the window; here the info scrolls below */
   .cab { display: block; height: auto; padding: 12px; }
-  .cab .iso-plate, .cab .ab-stage, .cab .ab-svg { height: auto; }
-  .cab-side { margin-top: 16px; }
+  /* first screen: the cabinet, then the buttons 12px off the bottom (svh: with the phone's toolbars showing); scroll for the rest */
+  .cab .iso-figure { height: calc(100svh - 80px); } /* 12 pad + 12 gap + 44 buttons + 12 margin */
+  .zoomed .cab .iso-figure { height: auto; }
+  .cab-side { margin-top: 12px; }
   .cab-tools, .cab-box, .cab-foot { position: static; }
-  .cab-box { position: relative; margin-top: 12px; }
+  .cab-box { position: relative; inset: auto; margin-top: 12px; }
   .cab-info { position: static; overflow: visible; }
   .cab-foot { display: none; } /* no keyboard here */
 }
