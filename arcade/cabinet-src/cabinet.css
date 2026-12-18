@@ -1,0 +1,202 @@
+/* ---- page: the cabinet as big as the window allows, the info box beside it ---- */
+.iso-page { width: auto; max-width: none; margin: 0; padding: 0; }
+.cab {
+  --pad: 16px;
+  --plate-h: calc(100dvh - 2 * var(--pad));
+  --plate-w: min(calc(var(--plate-h) * 0.76), 60vw); /* the drawing is 760 x 1000 */
+  display: grid; grid-template-columns: var(--plate-w) minmax(300px, 420px); justify-content: center;
+  column-gap: 24px; padding: var(--pad); height: 100dvh;
+}
+.cab .iso-figure { margin: 0; min-height: 0; }
+.cab-side { grid-area: 1 / 2; } /* keeps its column while the zoomed figure is out of the grid */
+/* no card: the cabinet stands straight on the page */
+.cab .iso-plate { height: 100%; padding: 0; background: none; box-shadow: none; overflow: visible; }
+.cab .ab-stage, .cab .ab-svg { height: 100%; width: 100%; }
+/* the laptop screen: the live arcade, filling its foreignObject */
+.screen iframe { display: block; width: 100%; height: 100%; border: 0; background: #0a0a0a; }
+
+/* the side: buttons, then the info box, lined up with the cabinet's right edge (live.js sets --box-top/--box-bottom), then the hint */
+.cab-side {
+  position: relative; min-height: 0; color: var(--cab-ink);
+  --t: max(var(--box-top, 80px), 60px);                       /* room for the buttons above */
+  --b: max(calc(100% - var(--box-bottom, 90%)), 36px);        /* room for the hint below */
+}
+.cab-tools { position: absolute; left: 0; right: 0; top: calc(var(--t) - 44px - 12px); display: flex; gap: 12px; }
+.cab-box { position: absolute; left: 0; right: 0; top: var(--t); bottom: var(--b); }
+.cab-info { position: absolute; inset: 0; overflow-y: auto; padding: 22px 24px; border: 3px solid transparent; } /* the frame is drawn over the border */
+/* the box's frame: an SVG rect so it can draw itself around, clockwise from the top-left */
+.cab-frame { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.cab-frame rect { x: 1.5px; y: 1.5px; width: calc(100% - 3px); height: calc(100% - 3px); fill: none; stroke: var(--cab-ink); stroke-width: 3; stroke-dasharray: 1; }
+.cab-foot { position: absolute; left: 0; right: 0; top: calc(100% - var(--b) + 10px); display: flex; justify-content: space-between; gap: 16px; white-space: nowrap; color: var(--cab-ink-2); }
+.cab-foot [data-hint] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* the scrollbar sits inside the box, squared up in its corner */
+/* same 5px gap above it and to its right, inside the frame; 4px wide */
+.cab-info::-webkit-scrollbar { width: 14px; }
+.cab-info::-webkit-scrollbar-track { background: transparent; }
+.cab-info::-webkit-scrollbar-thumb { background: var(--cab-ink); background-clip: padding-box; border: 5px solid transparent; border-radius: 0; }
+/* buttons: outlined like the box; red when pointed at, like the arcade's */
+.cab-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 44px; height: 44px; padding: 0 12px; border: 3px solid var(--cab-ink); background: var(--cab-page); color: var(--cab-ink); font: 10px/1 var(--pixel); letter-spacing: .5px; text-transform: uppercase; text-decoration: none; white-space: nowrap; cursor: pointer; }
+.cab-btn:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+.cab-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.cab-eye { width: 44px; padding: 0; }
+[data-explode] { min-width: 112px; } /* Explode and Assemble, same width */
+.cab-btn[aria-pressed="true"] { background: var(--cab-ink); color: var(--cab-page); }
+.cab-tools { gap: 10px; }
+/* four buttons in a narrow column: smaller type before anything wraps */
+.cab-side { container-type: inline-size; }
+@container (max-width: 400px) { .cab-btn { font-size: 8px; padding: 0 9px; } [data-explode] { min-width: 92px; } .cab-tools { gap: 6px; } }
+.cab-play { margin-left: auto; }
+.cab-unzoom { display: none; position: fixed; top: var(--pad, 16px); left: 16px; z-index: 5; width: 44px; padding: 0; }
+.cab-unzoom .ico { font: 22px/1 var(--body); }
+.zoomed:not(.unzooming) .cab-unzoom { display: inline-flex; }
+
+.cab-sec + .cab-sec { margin-top: 28px; }
+.cab-h { margin: 0 0 12px; }
+.cab-keys, .ab-parts-list { list-style: none; margin: 0; padding: 0; }
+.cab-key { display: grid; grid-template-columns: 18px auto 1fr; align-items: center; gap: 12px; min-height: 40px; padding: 2px 0; }
+.cab-kind { color: var(--cab-ink-2); }
+.cab-set { display: inline-flex; align-items: center; gap: 6px; }
+.cab-caps { row-gap: 6px; }
+.cab-or { color: var(--cab-ink-2); margin: 0 2px; }
+kbd { display: inline-flex; align-items: center; justify-content: center; }
+.cab-arrow { width: 11px; height: 11px; fill: currentColor; shape-rendering: crispEdges; }
+.cab-dot { width: 16px; height: 16px; border-radius: 50%; background: var(--anatomy-paper); box-shadow: inset 0 -3px 0 var(--anatomy-shade-1); }
+.cab-caps { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.ab-part { display: grid; grid-template-columns: 28px 1fr; column-gap: 10px; width: 100%; padding: 8px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ab-spec { grid-column: 2; }
+.cab-about { margin: 0; }
+.cab-about + .cab-about { margin-top: .6em; }
+.cab-about::before { content: "> "; color: var(--cab-ink); }
+/* Info swaps the box to "how it's built", which types itself out (live.js) */
+.cab-box[data-info] .cab-sec:not(.cab-how), .cab-box:not([data-info]) .cab-how { display: none; }
+.cab-box[data-info] .cab-how { margin: 0; padding: 0; border: 0; }
+.cab-how [data-cursor]::after { content: "\2588"; margin-left: 1px; color: var(--cab-ink); animation: cab-caret 900ms steps(1) infinite; }
+@keyframes cab-caret { 50% { opacity: 0; } }
+
+/* ---- zoom (live.js): the figure takes the whole window; the view box does the zooming and panning ---- */
+.cab .iso-figure { transition: background-color 400ms var(--anatomy-ease); }
+.zoomed .cab .iso-figure { position: fixed; inset: 0; z-index: 4; background: var(--cab-page); cursor: zoom-out; }
+.unzooming .cab .iso-figure { background: transparent; pointer-events: none; }
+.zoomed .screen iframe { pointer-events: none; } /* the mouse looks around; keys still play */
+/* the cabinet: click to zoom; the controls work with the mouse */
+.ab-stage .it { cursor: zoom-in; }
+.zoomed .ab-stage .it { cursor: default; }
+.ab-stage [data-ctl] { cursor: pointer; }
+.ab-stage [data-ctl="stick"], .ab-stage [data-ctl="ball"] { cursor: grab; }
+.ab-stage.dragging, .ab-stage.dragging * { cursor: grabbing; }
+
+/* ---- arrival: the frame draws itself, buttons blink on, headings type, rows rise in ---- */
+@keyframes cab-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes cab-blink { 0%, 20%, 40% { opacity: 0; } 10%, 30% { opacity: 1; } 100% { opacity: 1; } } /* two blinks, then fade up */
+@keyframes cab-type { from { clip-path: inset(-4px 100% -12px 0); } to { clip-path: inset(-4px 0 -12px 0); } }
+@keyframes cab-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes cab-fade { from { opacity: 0; } }
+.cab-frame rect { animation: cab-draw 1100ms cubic-bezier(.65, 0, .35, 1) 150ms both; }
+.cab-tools .cab-btn { animation: cab-blink 700ms linear both; animation-delay: calc(200ms + sibling-index() * 140ms); }
+.cab-info { animation: cab-fade 300ms 900ms both; } /* scrollbar waits for the frame */
+.cab-h { animation: cab-type 500ms steps(14, end) both; animation-delay: 900ms; }
+.cab-sec:nth-child(2) .cab-h { animation-delay: 1300ms; }
+.cab-sec:nth-child(3) .cab-h { animation-delay: 1700ms; }
+.cab-key, .ab-parts-list li { animation: cab-rise 450ms cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(1000ms + sibling-index() * 55ms); }
+.cab-how .cab-h, .cab-how .cab-about { animation: none; } /* typed by live.js instead */
+/* after the first visit to Info the rows come back quickly, not on the opening's timing */
+.ready .cab-h { animation-delay: 0ms !important; }
+.ready .cab-key, .ready .ab-parts-list li { animation-delay: calc(sibling-index() * 30ms); }
+.cab-foot { animation: cab-fade 600ms 1500ms both; }
+.zoomed .cab-unzoom { animation: cab-blink 500ms linear both; }
+@media (prefers-reduced-motion: reduce) { .cab-side *, .cab-unzoom { animation: none !important; } }
+
+/* phones and tall windows: drawing on top, then the buttons and info, page scrolls */
+@media (max-width: 860px), (max-aspect-ratio: 1/1) {
+  .cab { display: block; height: auto; padding: 12px; }
+  .cab .iso-plate, .cab .ab-stage, .cab .ab-svg { height: auto; }
+  .cab-side { margin-top: 16px; }
+  .cab-tools, .cab-box, .cab-foot { position: static; }
+  .cab-box { position: relative; margin-top: 12px; }
+  .cab-info { position: static; overflow: visible; }
+  .cab-foot { display: none; } /* no keyboard here */
+}
+
+/* ===== paper (cabinet-paper.html): the drawing's paper, the drawing's mono ===== */
+[data-look="paper"] { --cab-page: #f2f2ef; --cab-ink: #18181a; --cab-ink-2: #6e6e72; }
+html:has([data-look="paper"]), [data-look="paper"] { background: #f2f2ef; }
+[data-look="paper"] .cab-side { font: 14px/1.45 var(--anatomy-mono); }
+[data-look="paper"] .cab-foot { font-size: 11.5px; }
+[data-look="paper"] .cab-btn { font: 600 12px/1 var(--anatomy-mono); letter-spacing: .1em; }
+[data-look="paper"] .cab-about::before { color: #b0b0b4; }
+html:has([data-look="paper"])::-webkit-scrollbar { width: 6px; height: 6px; } /* thin, not the arcade's chunky one (style.css) */
+html:has([data-look="paper"])::-webkit-scrollbar-thumb { background: #00000030; border: 0; border-radius: 3px; }
+[data-look="paper"] .cab-sec + .cab-sec { border-top: 1px solid #00000026; padding-top: 14px; }
+[data-look="paper"] .cab-box[data-info] .cab-how { border-top: 0; padding-top: 0; }
+[data-look="paper"] .cab-h { font: 10.5px/1 var(--anatomy-mono); letter-spacing: .1em; text-transform: uppercase; color: #6e6e72; }
+[data-look="paper"] kbd { font: 12px/1 var(--anatomy-mono); padding: 6px 8px; min-height: 25px; box-sizing: border-box; border-radius: 5px; background: #fff; box-shadow: inset 0 -2px 0 #0000001f, 0 0 0 1px #00000026; }
+[data-look="paper"] .cab-or { font-size: 12.5px; }
+[data-look="paper"] .cab-key[data-on] kbd { background: #18181a; color: #fff; }
+[data-look="paper"] .ab-part { border-radius: 6px; }
+[data-look="paper"] .ab-num { font-size: 11px; line-height: 1.9; color: #8c8c90; }
+[data-look="paper"] .ab-spec { font-size: 12px; color: #8c8c90; }
+[data-look="paper"] .ab-part:hover, [data-look="paper"] .ab-part[data-on] { background: #0000000a; }
+[data-look="paper"] .cab-about { font-size: 13px; line-height: 1.6; color: #57575a; }
+
+/* ===== arcade (cabinet.html): black page, white rules, the arcade's fonts ===== */
+[data-look="arcade"] { --cab-page: #0a0a0a; --cab-ink: #fff; --cab-ink-2: var(--ink-2); }
+[data-look="arcade"] .cab-side { font-family: var(--body); font-size: 22px; line-height: 1.2; }
+[data-look="arcade"] .cab-foot { font-size: 19px; }
+/* on black the ground shadow has to be darker than the page, not a grey glow */
+[data-look="arcade"] { --anatomy-halo: #000; --anatomy-halo-opacity: .85; }
+[data-look="arcade"] .cab-h { font: 12px/1 var(--pixel); letter-spacing: 1px; padding-bottom: 12px; border-bottom: 4px solid #fff; }
+[data-look="arcade"] kbd { font: 11px/1 var(--pixel); padding: 8px 9px; min-height: 33px; box-sizing: border-box; border: 3px solid #fff; min-width: 34px; text-align: center; }
+[data-look="arcade"] .cab-key[data-on] kbd { background: #fff; color: #000; }
+[data-look="arcade"] .ab-num { font: 10px/2 var(--pixel); color: var(--ink-2); }
+[data-look="arcade"] .ab-name { font-size: 22px; }
+[data-look="arcade"] .ab-spec { font-size: 18px; color: var(--ink-2); }
+[data-look="arcade"] .ab-part:hover, [data-look="arcade"] .ab-part[data-on] { background: #fff; color: #000; }
+[data-look="arcade"] .ab-part:hover .ab-spec, [data-look="arcade"] .ab-part[data-on] .ab-spec { color: #444; }
+[data-look="arcade"] .cab-about { color: var(--ink-2); font-size: 19px; line-height: 1.3; }
+
+.ab-stage { position: relative; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; outline: none; }
+.ab-stage:focus-visible { box-shadow: 0 0 0 1px var(--anatomy-mid); border-radius: 8px; }
+.ab-svg .it { transition: opacity 220ms var(--anatomy-ease); }
+.ab-stage[data-focus] .it:not([data-on]) { opacity: 0.16; }
+
+/* 1/8 in plywood: face in birch tones by facing, laser-cut edges charred */
+.ply {
+  --anatomy-paper: #efdfc0;
+  --anatomy-mid: #7a5a38;
+  --anatomy-lo: #a98a5f;
+  --anatomy-faint: #cdb187;
+  --anatomy-hi: #5a3f22;
+}
+.ply .ply-face[data-c="0"] { fill: #d9bf93; }
+.ply .ply-face[data-c="1"] { fill: #e1c9a0; }
+.ply .ply-face[data-c="2"] { fill: #e8d3ae; }
+.ply .ply-face[data-c="3"] { fill: #eedcbb; }
+.ply .ply-face[data-c="4"] { fill: #f4e6ca; }
+.ply .ply-edge[data-shade="0"] { fill: #5e3f22; }
+.ply .ply-edge[data-shade="1"] { fill: #6c4a2a; }
+.ply .ply-edge[data-shade="2"] { fill: #7b5532; }
+.ply .ply-edge[data-shade="3"] { fill: #8a613a; }
+.ply .burn { fill: #8f6c45; stroke: none; }
+
+/* die-cut vinyl sticker: white margin around the logo's outline, a hairline of shadow at its edge */
+.sticker path { stroke-linejoin: round; }
+.sticker-edge path { fill: #00000030; stroke: #00000030; stroke-width: 12.5; }
+.sticker-paper path { fill: #fff; stroke: #fff; stroke-width: 10; }
+
+/* coloured parts: each redefines the kit's shade tokens */
+.red { --anatomy-paper: #d9443a; --anatomy-top: #ee5d52; --anatomy-shade-0: #a92b23; --anatomy-shade-1: #b9332a; --anatomy-shade-2: #c93b31; --anatomy-shade-3: #d84439; --anatomy-hi: #6e1712; --anatomy-mid: #6e1712; --anatomy-faint: #e98078; }
+.yel { --anatomy-paper: #f3c63a; --anatomy-top: #fad75e; --anatomy-shade-0: #c99a14; --anatomy-shade-1: #d6a71d; --anatomy-shade-2: #e2b42a; --anatomy-shade-3: #edc036; --anatomy-hi: #7a5b05; --anatomy-mid: #7a5b05; --anatomy-faint: #f7da7f; }
+.grn { --anatomy-paper: #33b363; --anatomy-top: #4ccb7b; --anatomy-shade-0: #1f8746; --anatomy-shade-1: #249452; --anatomy-shade-2: #2aa25b; --anatomy-shade-3: #30ad62; --anatomy-hi: #0e4d26; --anatomy-mid: #0e4d26; --anatomy-faint: #84d8a3; }
+.blk { --anatomy-paper: #34343a; --anatomy-top: #4a4a52; --anatomy-shade-0: #1e1e22; --anatomy-shade-1: #26262b; --anatomy-shade-2: #2e2e34; --anatomy-shade-3: #36363d; --anatomy-hi: #0b0b0d; --anatomy-mid: #0b0b0d; --anatomy-faint: #5a5a62; --anatomy-lo: #6a6a72; }
+.gate { --anatomy-paper: #3a55c9; --anatomy-top: #5470e0; --anatomy-shade-0: #2a3e9e; --anatomy-shade-1: #3047ac; --anatomy-shade-2: #364fba; --anatomy-shade-3: #3c57c6; --anatomy-hi: #142069; --anatomy-mid: #142069; }
+.pcbb { --anatomy-paper: #2457b0; --anatomy-top: #3a6dc6; --anatomy-shade-0: #183e85; --anatomy-shade-1: #1c4690; --anatomy-shade-2: #204e9c; --anatomy-shade-3: #2456a8; --anatomy-hi: #0b2257; --anatomy-mid: #0b2257; --anatomy-lo: #c9a64a; --anatomy-dot: #d9b55a; }
+.pcbg { --anatomy-paper: #2f8d4c; --anatomy-top: #45a462; --anatomy-shade-0: #1f6636; --anatomy-shade-1: #24713c; --anatomy-shade-2: #297d43; --anatomy-shade-3: #2e8849; --anatomy-hi: #0f3d1e; --anatomy-mid: #0f3d1e; }
+.velcro { --anatomy-paper: #f7f6f1; --anatomy-top: #ffffff; --anatomy-shade-0: #dddcd6; --anatomy-shade-1: #e6e5df; --anatomy-shade-2: #eeede8; --anatomy-shade-3: #f4f3ee; --anatomy-mid: #9b9a94; --anatomy-lo: #b9b8b2; }
+.chrome { --anatomy-top: #f4f5f7; --anatomy-shade-0: #9ea3aa; --anatomy-shade-1: #b5b9bf; --anatomy-shade-2: #cdd0d4; --anatomy-shade-3: #e2e4e7; }
+.alu { --anatomy-paper: #d7d8db; --anatomy-top: #e6e7e9; --anatomy-shade-0: #b2b4b8; --anatomy-shade-1: #bdbfc3; --anatomy-shade-2: #c8cacd; --anatomy-shade-3: #d1d3d6; --anatomy-hi: #3a3b3f; --anatomy-lo: #9fa1a6; --anatomy-dot: #7e8085; }
+.lcd { fill: #14161b; stroke: none; }
+.plaque-text { fill: #7a1913; font-family: var(--anatomy-mono); font-weight: 700; letter-spacing: 0.06em; }
+
+.ab-svg [data-ctl] { transform-box: view-box; transform-origin: 0 0; }
+.ab-svg [data-ctl="a"], .ab-svg [data-ctl="b"], .ab-svg [data-ctl="menu"], .ab-svg [data-ctl="exit"] { transition: transform 60ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .ab-svg .it, .ab-svg [data-ctl] { transition: none; } }

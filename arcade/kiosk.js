@@ -16,6 +16,14 @@
 // mid-game, so keep this generous or off.
 const KIOSK_IDLE_MS = 0
 
+// On the cabinet drawing's screen (cabinet.html embeds arcade?cabinet), games
+// play in MakeCode's bare `---run` player instead of the share page: that
+// player posts every key up to us as a messagepacket ("keydown-ArrowLeft"), so
+// the drawing can move its joystick, and Esc can still leave a game without
+// fullscreen (which a drawn screen can't have). The normal arcade is unchanged.
+const CABINET = new URLSearchParams(location.search).has('cabinet')
+document.documentElement.classList.toggle('cabinet', CABINET)
+
 // Unified semantic input: up / down / left / right / select / back.
 function kioskInput(handle) {
   const KEY = {
@@ -110,8 +118,10 @@ function startKiosk(games) {
 
   function open(game) {
     if (overlay) return
-    const url = new URL(game.d13_url)
-    url.searchParams.set('nofooter', '1') // hide MakeCode footer chrome
+    const url = CABINET
+      ? new URL(`https://arcade.makecode.com/---run?id=${extractShareId(game.d13_url)}&hideSimButtons=1`) // just the game: no console frame
+      : new URL(game.d13_url)
+    if (!CABINET) url.searchParams.set('nofooter', '1') // hide MakeCode footer chrome
     overlay = document.createElement('div')
     overlay.className = 'kiosk-overlay'
     // Header + game in one container, then fullscreen the container — keeps the
@@ -161,8 +171,8 @@ function startKiosk(games) {
     // the screen either way). It matters beyond looks: the Esc exit works by
     // *leaving* fullscreen, so with no fullscreen there is no Esc exit. Say so
     // loudly rather than silently losing the only keyboard way out.
-    overlay.requestFullscreen?.().catch(() => {})
-    setTimeout(() => {
+    if (!CABINET) overlay.requestFullscreen?.().catch(() => {})
+    if (!CABINET) setTimeout(() => {
       if (overlay && !document.fullscreenElement)
         console.warn('kiosk: fullscreen refused — Esc/chord exit will not work; exit via gamepad Start/Select or the Gallery button')
     }, 500)
@@ -205,6 +215,9 @@ function startKiosk(games) {
 
   // Esc exits fullscreen even while the game iframe is focused — treat that as "back".
   addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) close() })
+  if (CABINET) addEventListener('message', e => {
+    if (e.data?.type === 'messagepacket' && e.data.channel === 'keydown-Escape') close()
+  })
 
   kioskInput(action => {
     resetIdle()
