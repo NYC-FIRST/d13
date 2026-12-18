@@ -8,6 +8,17 @@ const buttons = [...root.querySelectorAll(".ab-part")];
 const explodeBtn = document.querySelector("[data-explode]");
 const lcd = layer.querySelector(".screen iframe");
 const still = matchMedia("(prefers-reduced-motion: reduce)");
+// WebKit (Safari, and every browser on iOS) paints a foreignObject's HTML ignoring the SVG transforms above it:
+// the iframe comes out full size over the whole drawing. There it rides in an HTML layer over the svg instead,
+// given the foreignObject's own screen matrix each frame (floatScreen). Moving it reloads it once, at start.
+const fo = lcd.parentElement;
+const float = /Apple/.test(navigator.vendor) && document.createElement("div");
+if (float) {
+  float.className = "screen float";
+  Object.assign(float.style, { width: `${fo.width.baseVal.value}px`, height: `${fo.height.baseVal.value}px` });
+  float.append(lcd);
+  stage.append(float);
+}
 
 const nodes = [...layer.querySelectorAll(".it")].map((el) => ({
   el,
@@ -101,6 +112,13 @@ function place() {
     for (const i of next) layer.moveBefore ? layer.moveBefore(nodes[i].el, null) : layer.appendChild(nodes[i].el);
     order = next;
   }
+  floatScreen();
+}
+
+function floatScreen() {
+  if (!float) return;
+  const m = fo.getScreenCTM(), r = stage.getBoundingClientRect();
+  if (m) float.style.transform = `matrix(${m.a},${m.b},${m.c},${m.d},${m.e - r.left},${m.f - r.top})`;
 }
 
 function idleText() {
@@ -320,6 +338,7 @@ function align() {
   D.edge.forEach((p, i) => side.style.setProperty(i ? "--box-bottom" : "--box-top", `${(y0 + (p[1] - B[1]) * k - top).toFixed(1)}px`));
 }
 new ResizeObserver(align).observe(stage);
+if (float) new ResizeObserver(floatScreen).observe(stage);
 // back from the zoom, the panel arrives as it did on load: frame draws, buttons blink, rows rise
 function arrive() {
   side.classList.remove("ready"); // first-load timing, not Info's quick one
