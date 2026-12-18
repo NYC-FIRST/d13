@@ -229,6 +229,10 @@ input { font-family: inherit; }
 .btn.special:hover { background: var(--blue-soft); box-shadow: var(--sh-1); }
 .btn.danger { background: #dc2626; color: #fff; border-color: #dc2626; font-weight: 500; }
 .btn.danger:hover { background: #b91c1c; box-shadow: var(--sh-2); }
+.path-actions .btn { flex: 1; padding: 0 8px; }
+/* Border = Main Cut process color (process-registry.js): the button makes a cut line. */
+.btn.cut { background: var(--paper); border-color: #0000FF; }
+.btn.cut:hover { background: var(--paper-2); }
 .divider { width: 1px; height: 18px; background: var(--rule); margin: 0 4px; }
 
 .reset-btn {

@@ -19,6 +19,7 @@ const RULES = [
   { id: 'expand-svg-panel' },                               // one raw SVG
   { id: 'pathfinder-panel' },                               // 2+ selected
   { id: 'align-panel', when: n => n >= 2 },                 // 2+ selected
+  { id: 'path-panel' },                                     // anything selected
 ];
 
 const dock = document.getElementById('context-dock');

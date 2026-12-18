@@ -552,17 +552,20 @@
       </div>
 
       <!-- Offset Path -->
-      <div class="panel">
+      <div class="panel" id="path-panel" style="display:none">
         <header class="panel-h">
           <span>Path</span>
         </header>
         <div class="prop-row">
           <label class="prop-label">Offset</label>
           <div class="numeric" style="flex:1">
-            <input type="number" id="offset-amount" step="0.01" value="0.25" />
+            <input type="number" id="offset-amount" step="0.01" value="0.1" />
             <span class="suffix">in</span>
           </div>
-          <button class="btn ghost" id="offset-apply">Apply</button>
+        </div>
+        <div class="prop-row path-actions">
+          <button class="btn ghost" id="offset-apply">Create Offset</button>
+          <button class="btn cut" id="cutout-apply" title="One blue Main Cut line around the outside of the selection, at the Offset distance">Create Cutout</button>
         </div>
         <p class="process-desc">Hint: Ungroup layers for a different effect.</p>
       </div>

@@ -7,6 +7,7 @@ import { toast } from './toast.js';
 import { uid, PX_PER_INCH, rectToPathData, applyPathCorners, polygonPoints, starPoints, roundedPolygonPath } from './utils.js';
 import { artboard } from './artboard.js';
 import { progress, raf } from './progress.js';
+import { outlineText } from './text-panel.js';
 
 let paperReady = false;
 function ensurePaper() {
@@ -422,19 +423,27 @@ function collectPaperPaths(sh, out) {
 
 const CLIPPER_SCALE = 1000;
 
+// Flatten one paper path into a Clipper polygon (skips anything under 3 points).
+function _addClipperPath(p, out) {
+  p.flatten(0.25);
+  const pts = p.segments.map(s => ({
+    X: Math.round(s.point.x * CLIPPER_SCALE),
+    Y: Math.round(s.point.y * CLIPPER_SCALE),
+  }));
+  if (pts.length >= 3) out.push(pts);
+}
+
+function _clipperToD(polys) {
+  return polys.map(poly =>
+    poly.map((p, i) => `${i === 0 ? 'M' : 'L'}${(p.X / CLIPPER_SCALE).toFixed(2)} ${(p.Y / CLIPPER_SCALE).toFixed(2)}`).join(' ') + ' Z'
+  ).join(' ');
+}
+
 function _clipperOffsetFromPaths(paperPaths, amount) {
   if (!window.ClipperLib) { toast('Clipper not loaded yet — try again'); for (const p of paperPaths) p.remove(); return null; }
 
   const clipperPaths = [];
-
-  function addPath(p) {
-    p.flatten(0.25);
-    const pts = p.segments.map(s => ({
-      X: Math.round(s.point.x * CLIPPER_SCALE),
-      Y: Math.round(s.point.y * CLIPPER_SCALE),
-    }));
-    if (pts.length >= 3) clipperPaths.push(pts);
-  }
+  const addPath = p => _addClipperPath(p, clipperPaths);
 
   for (const pp of paperPaths) {
     if (pp.children) {
@@ -455,9 +464,7 @@ function _clipperOffsetFromPaths(paperPaths, amount) {
 
   if (!solution || !solution.length) return null;
 
-  return solution.map(poly =>
-    poly.map((p, i) => `${i === 0 ? 'M' : 'L'}${(p.X / CLIPPER_SCALE).toFixed(2)} ${(p.Y / CLIPPER_SCALE).toFixed(2)}`).join(' ') + ' Z'
-  ).join(' ');
+  return _clipperToD(solution);
 }
 
 // Chunked twin of _clipperOffsetFromPaths. The flatten/convert loop is the heavy
@@ -470,15 +477,7 @@ async function _clipperOffsetFromPathsAsync(paperPaths, amount, report, onFinish
   if (!window.ClipperLib) { toast('Clipper not loaded yet — try again'); for (const p of paperPaths) p.remove(); return null; }
 
   const clipperPaths = [];
-
-  function addPath(p) {
-    p.flatten(0.25);
-    const pts = p.segments.map(s => ({
-      X: Math.round(s.point.x * CLIPPER_SCALE),
-      Y: Math.round(s.point.y * CLIPPER_SCALE),
-    }));
-    if (pts.length >= 3) clipperPaths.push(pts);
-  }
+  const addPath = p => _addClipperPath(p, clipperPaths);
 
   let processed = 0;
   for (const pp of paperPaths) {
@@ -501,12 +500,69 @@ async function _clipperOffsetFromPathsAsync(paperPaths, amount, report, onFinish
 
   if (!solution || !solution.length) return null;
 
-  return solution.map(poly =>
-    poly.map((p, i) => `${i === 0 ? 'M' : 'L'}${(p.X / CLIPPER_SCALE).toFixed(2)} ${(p.Y / CLIPPER_SCALE).toFixed(2)}`).join(' ') + ' Z'
-  ).join(' ');
+  return _clipperToD(solution);
 }
 
 // =============================================================================
+// Create Cutout — one Main Cut line around the outside of the whole selection
+// =============================================================================
+
+// Offset Path traces every edge, so a drawing gets blue lines inside it too.
+// Cutout keeps only the silhouette: every contour is filled solid (holes too),
+// unioned, and only the outermost edges are kept, offset by the Offset amount.
+// Text counts as its glyph outlines; an image counts as its rectangle.
+// ponytail: no progress bar; add the Offset Path one if big traces feel stuck.
+async function runCutout(amountIn) {
+  if (!ensurePaper()) { toast('Path engine still loading…'); return; }
+  if (!window.ClipperLib) { toast('Clipper not loaded yet — try again'); return; }
+  const sel = store.selectedShapes();
+  if (!sel.length) { toast('Select a shape first'); return; }
+
+  const paperPaths = [];
+  for (const sh of sel) collectPaperPaths(_imagesToRects(await outlineText(sh) || sh), paperPaths);
+  const polys = [];
+  for (const pp of paperPaths) {
+    for (const p of pp.children || [pp]) _addClipperPath(p, polys);
+    pp.remove();
+  }
+  // Every contour clockwise, so NonZero fills holes instead of cutting them.
+  for (const poly of polys) if (!ClipperLib.Clipper.Orientation(poly)) poly.reverse();
+
+  const c = new ClipperLib.Clipper();
+  c.AddPaths(polys, ClipperLib.PolyType.ptSubject, true);
+  const tree = new ClipperLib.PolyTree();
+  c.Execute(ClipperLib.ClipType.ctUnion, tree, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+  // Top-level contours only: gaps enclosed between separate shapes are dropped.
+  const outers = tree.Childs().map(n => n.Contour());
+
+  const co = new ClipperLib.ClipperOffset(2, 0.5 * CLIPPER_SCALE);
+  co.AddPaths(outers, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon);
+  const out = new ClipperLib.PolyTree();
+  co.Execute(out, amountIn * PX_PER_INCH * CLIPPER_SCALE);
+  const contours = out.Childs().map(n => n.Contour());
+  if (!contours.length) { toast('Cutout failed — check amount'); return; }
+
+  const look = { fill: 'none', stroke: '#0000FF', strokeWidth: 1, processType: 'mainCut',
+                 visible: true, locked: false, rotation: 0 };
+  const paths = contours.map((poly, i) => ({ ...look, id: uid('op'), type: 'path',
+    name: contours.length > 1 ? `Cutout ${i + 1}` : 'Cutout', attrs: { d: _clipperToD([poly]) } }));
+  const result = paths.length === 1 ? paths[0]
+    : { ...look, id: uid('g'), type: 'group', name: 'Cutout', children: paths };
+
+  store.commit(st => {
+    // Behind the bottom-most selected shape, like an offset.
+    const idx = Math.min(...sel.map(sh => st.shapes.findIndex(x => x.id === sh.id)).filter(i => i >= 0));
+    st.shapes.splice(Number.isFinite(idx) ? idx : 0, 0, result);
+    st.selection = [result.id];
+  }, 'create-cutout');
+}
+
+// Throwaway copy for Cutout only: each image becomes a rect of its frame (rotation kept).
+function _imagesToRects(sh) {
+  if (sh.type === 'image') { const { x, y, w, h } = sh.attrs; return { ...sh, type: 'rect', attrs: { x, y, w, h } }; }
+  if (sh.type === 'group') return { ...sh, children: sh.children.map(_imagesToRects) };
+  return sh;
+}
 
 function cleanup(paths) { for (const p of paths) p.remove(); }
 
@@ -526,11 +582,20 @@ function _syncPathfinder() {
 store.subscribe(_syncPathfinder);
 _syncPathfinder();
 
+// Path (Offset / Cutout) shows with any selection; the context dock lifts it out.
+const pathPanel = document.getElementById('path-panel');
+const _syncPath = () => { pathPanel.style.display = store.get().selection.length ? '' : 'none'; };
+store.subscribe(_syncPath);
+_syncPath();
+
 // Wire offset apply button
 document.getElementById('offset-apply').addEventListener('click', () => {
   const amountIn = parseFloat(document.getElementById('offset-amount').value) || 0;
   runOffset(amountIn);
 });
+document.getElementById('cutout-apply').addEventListener('click', () => {
+  runCutout(parseFloat(document.getElementById('offset-amount').value) || 0);
+});
 
-export const pathops = { runOp, runOffset };
+export const pathops = { runOp, runOffset, runCutout };
 export { shapeToPaper };
