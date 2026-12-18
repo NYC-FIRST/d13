@@ -511,17 +511,18 @@ const DATA = { box: [restBox, [0, 0, W, H]], edge: EDGE, V, EX: unit([1, 0, 0]),
 
 const pad2 = (i) => String(i + 1).padStart(2, "0");
 const PARTS = GROUPS.map((g, i) => `<li><button type="button" class="ab-part" data-g="${g.id}"><span class="ab-num">${pad2(i)}</span><span class="ab-name">${g.name}</span><span class="ab-spec">${g.say.split(" · ").slice(1).join(" · ")}</span></button></li>`).join("");
-// the cabinet's own controls, coloured as built; data-key lights up while held (live.js)
+// the cabinet's own controls, coloured as built; each cap lights up while its own key is held (live.js matches data-code to KeyboardEvent.code)
 // one drawn pixel arrow for all four, so ← → match ↑ ↓ (the pixel font only draws ↑ ↓)
 const arrow = (turn, name) => `<svg class="cab-arrow" viewBox="0 0 7 7" role="img" aria-label="${name}"><path transform="rotate(${turn} 3.5 3.5)" d="M3 0h1v1h1v1h1v1h1v1H5v3H2V4H0V3h1V2h1V1h1z"/></svg>`;
-const ARROWS = [arrow(270, "Left"), arrow(0, "Up"), arrow(180, "Down"), arrow(90, "Right")];
+const CAPS = { ArrowLeft: arrow(270, "Left"), ArrowUp: arrow(0, "Up"), ArrowDown: arrow(180, "Down"), ArrowRight: arrow(90, "Right"), Escape: "Esc" };
+const cap = (code) => `<kbd data-code="${code}">${CAPS[code] ?? code.replace(/^Key/, "")}</kbd>`;
 const CONTROLS = [
-  ["stick", "red", "Move", "joystick", [ARROWS, ["W", "A", "S", "D"]]],
-  ["a", "grn", "A", "button", [["Space"], ["Z"]]],
-  ["b", "grn", "B", "button", [["Enter"], ["X"]]],
-  ["menu", "yel", "Menu", "button", [["M"]]],
-  ["exit", "yel", "Exit", "button", [["Esc"]]],
-].map(([key, c, label, kind, sets]) => `<li class="cab-key" data-key="${key}"><span class="cab-dot ${c}" aria-hidden="true"></span><span class="cab-label">${label} <span class="cab-kind">${kind}</span></span><span class="cab-caps">${sets.map((keys, i) => `<span class="cab-set">${i ? `<span class="cab-or">/</span>` : ""}${keys.map((x) => `<kbd>${x}</kbd>`).join("")}</span>`).join("")}</span></li>`).join("");
+  ["red", "Move", "joystick", [["ArrowLeft", "ArrowUp", "ArrowDown", "ArrowRight"], ["KeyW", "KeyA", "KeyS", "KeyD"]]],
+  ["grn", "A", "button", [["Space"], ["KeyZ"]]],
+  ["grn", "B", "button", [["Enter"], ["KeyX"]]],
+  ["yel", "Menu", "button", [["KeyM"]]],
+  ["yel", "Exit", "button", [["Escape"]]],
+].map(([c, label, kind, sets]) => `<li class="cab-key"><span class="cab-dot ${c}" aria-hidden="true"></span><span class="cab-label">${label} <span class="cab-kind">${kind}</span></span><span class="cab-caps">${sets.map((keys, i) => `<span class="cab-set">${i ? `<span class="cab-or">/</span>` : ""}${keys.map(cap).join("")}</span>`).join("")}</span></li>`).join("");
 const foot = `<div class="cab-foot" aria-hidden="true"><span data-hint></span><span data-readout></span></div>`;
 const EYE = `<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3.4" fill="currentColor"/></svg>`;
 const stage = `<div class="ab-stage" role="img" aria-label="D13 Arcade cabinet with the arcade playing on its laptop screen. MakeCode Arcade keys play the game and work the joystick and buttons: arrows or WASD, Space or Z for A, Enter or X for B, M for menu, Escape for exit.">${svg}</div>`;

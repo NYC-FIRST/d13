@@ -207,7 +207,8 @@ addEventListener("pointerup", (event) => !event.target.closest("a") && playScree
 const KEYMAP = { ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down", ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", Space: "a", KeyZ: "a", Enter: "b", KeyX: "b", KeyM: "menu", Escape: "exit" };
 const SAY = { up: "↑", down: "↓", left: "←", right: "→", a: "A", b: "B", menu: "menu", exit: "exit" };
 const held = new Set();
-const legend = document.querySelectorAll(".cab-key");
+const caps = new Set(); // KeyboardEvent.codes held, to light their own caps in the box
+const capEls = document.querySelectorAll(".cab-caps kbd");
 const ctl = (id) => layer.querySelectorAll(`[data-ctl="${id}"]`);
 const stickEls = ctl("stick"), ballEls = ctl("ball");
 const aim = [0, 0], cur = [0, 0];
@@ -237,8 +238,7 @@ function drive() {
   aim[1] = (x * C.u[1] + y * C.v[1]) / n;
   if (!stickFrame) stickFrame = requestAnimationFrame(stickStep);
   for (const id of ["a", "b", "menu", "exit"]) ctl(id).forEach((el) => (el.style.transform = held.has(id) ? `matrix(1,0,0,1,${C.press[0]},${C.press[1]})` : ""));
-  const stick = ["up", "down", "left", "right"].some((k) => held.has(k));
-  legend.forEach((el) => el.toggleAttribute("data-on", el.dataset.key === "stick" ? stick : held.has(el.dataset.key)));
+  capEls.forEach((el) => el.toggleAttribute("data-on", caps.has(el.dataset.code)));
   if (held.size) hint.textContent = [...held].map((k) => SAY[k]).join(" ");
   else wording();
 }
@@ -248,16 +248,19 @@ function drive() {
 //   3. a game has focus: its MakeCode frame is cross-origin and hides key events, but the `---run`
 //      player posts every key up to its parent as a messagepacket ("keydown-ArrowLeft"), which is
 //      the arcade's window, so we hear it there. `?cabinet` on the screen URL picks that player.
-const BY_KEY = { ArrowUp: "up", w: "up", ArrowDown: "down", s: "down", ArrowLeft: "left", a: "left", ArrowRight: "right", d: "right", " ": "a", z: "a", Enter: "b", x: "b", m: "menu", Escape: "exit" };
-function press(k, down) {
-  if (!k) return;
-  if (down) held.add(k);
-  else held.delete(k);
+// code: a KeyboardEvent.code, so its own cap lights (the mouse passes the control's main key).
+// A control stays held while any of its keys is: let go of ↑ with W still down and the stick stays up.
+function press(code, down) {
+  if (!KEYMAP[code]) return;
+  if (down) caps.add(code);
+  else caps.delete(code);
+  held.clear();
+  caps.forEach((c) => held.add(KEYMAP[c]));
   drive();
 }
 const fromKey = (event, down) => {
   if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
-  press(KEYMAP[event.code], down);
+  press(event.code, down);
 };
 addEventListener("keydown", (event) => {
   if (!KEYMAP[event.code]) return;
@@ -267,6 +270,7 @@ addEventListener("keydown", (event) => {
 addEventListener("keyup", (event) => fromKey(event, false));
 const letGo = () => {
   held.clear();
+  caps.clear();
   drive();
 };
 addEventListener("blur", letGo);
@@ -276,7 +280,9 @@ function hook() {
   win.addEventListener("keyup", (event) => fromKey(event, false));
   win.addEventListener("message", (event) => {
     const m = /^key(down|up)-(.+)$/.exec(event.data?.type === "messagepacket" ? event.data.channel : "");
-    if (m) press(BY_KEY[m[2].length === 1 ? m[2].toLowerCase() : m[2]], m[1] === "down");
+    // the packet names the key ("ArrowLeft", "w", " "), not its code
+    const code = !m ? "" : m[2] === " " ? "Space" : m[2].length === 1 ? "Key" + m[2].toUpperCase() : m[2];
+    if (m) press(code, m[1] === "down");
   });
   playScreen();
 }
@@ -390,7 +396,7 @@ function toGame(k, down) {
 }
 function mouse(k, down) {
   if (held.has(k) === down) return;
-  press(k, down);
+  press(CODE[k], down);
   toGame(k, down);
 }
 let drag = null, usedCtl = false;
@@ -473,4 +479,4 @@ infoBtn.addEventListener("click", () => {
 });
 
 // test hooks for headless captures
-window.__arcade = { zoom, zoomOut, press: (keys) => { held.clear(); keys.forEach((k) => held.add(k)); drive(); }, setApart, select, still: () => IDS.every((id) => piece[id].x === piece[id].target && !piece[id].pending) };
+window.__arcade = { zoom, zoomOut, press: (keys) => { held.clear(); caps.clear(); keys.forEach((k) => (held.add(k), caps.add(CODE[k]))); drive(); }, setApart, select, still: () => IDS.every((id) => piece[id].x === piece[id].target && !piece[id].pending) };
