@@ -129,7 +129,8 @@ body{margin:0;background:var(--anatomy-page);color:var(--anatomy-text);font:14px
 .cab .ab-stage, .cab .ab-svg { height: 100%; width: 100%; }
 /* the laptop screen: the live arcade, filling its foreignObject */
 .screen iframe { display: block; width: 100%; height: 100%; border: 0; background: #0a0a0a; }
-.screen.float { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; } /* own layer: a 2D skew alone would repaint the whole arcade page with the page */ /* WebKit's stand-in for the foreignObject (live.js) */
+.screen.float { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; } /* own layer: a 2D skew alone would repaint the whole arcade page with the page */
+.screen.float.hold { visibility: hidden; } /* WebKit's stand-in for the foreignObject (live.js) */
 .ab-stage[data-focus]:not(:has(.it[data-g="laptop"][data-on])) .screen.float { opacity: 0.16; }
 
 /* the side: buttons, then the info box, lined up with the cabinet's right edge (live.js sets --box-top/--box-bottom), then the hint */
@@ -443,6 +444,8 @@ function floatScreen() {
   if (!float) return;
   const m = fo.getScreenCTM(), r = stage.getBoundingClientRect();
   if (m) float.style.transform = `matrix(${m.a},${m.b},${m.c},${m.d},${m.e - r.left},${m.f - r.top})`;
+  // floated, no part can pass in front of it: while parts move it steps aside for the drawn LCD, which layers right
+  float.classList.toggle("hold", IDS.some((id) => piece[id].x !== piece[id].target || piece[id].pending));
 }
 
 function idleText() {

@@ -119,6 +119,8 @@ function floatScreen() {
   if (!float) return;
   const m = fo.getScreenCTM(), r = stage.getBoundingClientRect();
   if (m) float.style.transform = `matrix(${m.a},${m.b},${m.c},${m.d},${m.e - r.left},${m.f - r.top})`;
+  // floated, no part can pass in front of it: while parts move it steps aside for the drawn LCD, which layers right
+  float.classList.toggle("hold", IDS.some((id) => piece[id].x !== piece[id].target || piece[id].pending));
 }
 
 function idleText() {
